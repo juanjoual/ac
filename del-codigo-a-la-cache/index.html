@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Del código a la caché</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;600;700&family=Source+Sans+3:wght@400;600;700&display=swap">
+<style>
+/* Misma familia visual que las demos del Tema 4. Una sola idea: el código a la izquierda y, a la derecha, a qué bloque va cada lectura y a qué línea baja. */
+:root{
+  --paper:#f2f4f8; --panel:#ffffff; --sunk:#f7f8fb; --ink:#152033; --muted:#566377; --line:#d6dce5; --line-strong:#9aa6b8;
+  --accent:#2148c9; --accent-ink:#ffffff; --ok:#0a8273; --bad:#c0392b; --war:#b47600;
+  --tag:#c02f80; --lin:#2563c4; --wrd:#2c8a4d; --b0:#2563c4; --b1:#cf5f1c;
+  --f-display:"Barlow Condensed","Arial Narrow",sans-serif;
+  --f-body:"Source Sans 3","Segoe UI",system-ui,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme=light]){
+  --paper:#0e131b; --panel:#151c27; --sunk:#111821; --ink:#e2e8f1; --muted:#95a2b6; --line:#273244; --line-strong:#56637a;
+  --accent:#7d9fff; --accent-ink:#0b1224; --ok:#35c4b2; --bad:#ff6e62; --war:#f0b42a;
+  --tag:#ea72b8; --lin:#6aa2ec; --wrd:#5fc187; --b0:#6aa2ec; --b1:#f2935c; color-scheme:dark;
+}}
+:root[data-theme=dark]{
+  --paper:#0e131b; --panel:#151c27; --sunk:#111821; --ink:#e2e8f1; --muted:#95a2b6; --line:#273244; --line-strong:#56637a;
+  --accent:#7d9fff; --accent-ink:#0b1224; --ok:#35c4b2; --bad:#ff6e62; --war:#f0b42a;
+  --tag:#ea72b8; --lin:#6aa2ec; --wrd:#5fc187; --b0:#6aa2ec; --b1:#f2935c; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 var(--f-body);-webkit-font-smoothing:antialiased;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);overflow-x:clip}
+.wrap{max-width:1380px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.top{border-bottom:1px solid var(--line);background:var(--panel)}
+.top .wrap{padding-block:24px 18px;display:flex;flex-wrap:wrap;gap:18px 40px;align-items:flex-end;justify-content:space-between}
+.top .intro{min-width:0;flex:1 1 560px}
+.eyebrow{font:600 12.5px var(--f-display);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.lede{margin:10px 0 0;max-width:80ch;color:var(--muted);font-size:15px}
+.lede b{color:var(--ink)}
+.hstat{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap;width:440px;justify-content:flex-end}
+@media (max-width:900px){.hstat{width:auto;justify-content:flex-start}}
+.hstat .lab{width:100%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 12.5px var(--f-display);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.hstat .big{font:700 44px/1 var(--f-display);font-variant-numeric:tabular-nums;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:2.75em;white-space:nowrap}
+.hstat .big small{font:600 11.5px var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.hstat .big.bad{color:var(--bad)} .hstat .big.ok{color:var(--ok)}
+.steps{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:color-mix(in srgb,var(--paper) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--paper)}
+.steps .wrap{display:flex;gap:6px;overflow-x:auto;padding-block:10px;scrollbar-width:thin}
+.stp{flex:1 0 auto;display:flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border:1px solid var(--line);border-radius:5px;background:var(--panel);cursor:pointer;text-align:left;min-width:0;min-height:44px}
+.stp:hover{border-color:var(--accent)}
+.stp .n{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:700 13px var(--f-display);border:1px solid var(--line-strong);color:var(--muted);flex-shrink:0}
+.stp .t{display:flex;flex-direction:column;line-height:1.15}
+.stp .t b{font:600 15px var(--f-display);letter-spacing:.02em;white-space:nowrap}
+.stp .t small{font:500 12px var(--f-body);color:var(--muted);white-space:nowrap}
+.stp.cur{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--panel))}
+.stp.cur .n{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+main.wrap{padding-block:16px 48px}
+.head{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end;justify-content:space-between;margin-bottom:12px}
+.head .ti{min-width:0;flex:1 1 300px}
+.head .k{font:600 12.5px var(--f-display);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.head h2{font:700 26px/1.1 var(--f-display);margin:2px 0 0;letter-spacing:.01em;text-wrap:balance}
+.head .fig{font-size:14px;color:var(--muted);margin-top:3px}
+.foot{color:var(--muted);font-size:13px;margin:14px 0 0}
+h1{font:700 clamp(32px,4.4vw,50px)/1 var(--f-display);margin:6px 0 0;text-wrap:balance}
+.sub{color:var(--muted);font-size:15px;margin:0 0 16px}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:16px;align-items:start}
+@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;min-width:0}
+.left{position:sticky;top:76px}
+@media (max-width:900px){.left{position:static}}
+
+/* Código */
+.code{font:17px/2.1 var(--f-mono);font-variant-ligatures:none;white-space:pre;overflow-x:auto;margin:0 0 14px}
+.code .ln{display:flex;justify-content:space-between;gap:12px;padding:0 10px;margin:0 -10px;border-radius:5px}
+.code .cm{color:var(--muted)}
+.code .v{font:700 15px var(--f-mono);color:var(--muted);white-space:nowrap}
+.code .ln.on{background:color-mix(in srgb,var(--accent) 15%,var(--panel));font-weight:600}
+.code .ln.on .v{color:var(--accent)}
+.code .ln.hit{background:color-mix(in srgb,var(--ok) 18%,var(--panel))}
+.code .ln.miss{background:color-mix(in srgb,var(--bad) 16%,var(--panel))}
+.code .ln.hit .v{color:var(--ok)} .code .ln.miss .v{color:var(--bad)}
+.code .ln.flash{animation:fl .5s ease-out}
+@media (max-width:600px){.code{font-size:12.5px}.code .v{font-size:11.5px}}
+@keyframes fl{from{background:color-mix(in srgb,var(--war) 40%,var(--panel))}}
+.say{font-size:16px;padding:10px 12px;border-radius:6px;background:var(--sunk);border-left:4px solid var(--sc,var(--line-strong));min-height:3.3em;margin-bottom:12px}
+.say b.ok{color:var(--ok)} .say b.bad{color:var(--bad)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.btn{border:1px solid var(--line-strong);background:var(--panel);border-radius:6px;padding:8px 14px;font-weight:600;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:40px}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.08);color:var(--accent-ink)}
+#play{background:#2c8a4d;border-color:#2c8a4d;color:#fff}
+#play.pause{background:#cf5f1c;border-color:#cf5f1c;color:#fff}
+#play:hover{filter:brightness(1.08);color:#fff}
+.btn:disabled{opacity:.4;pointer-events:none}
+.btn svg{width:14px;height:14px;fill:currentColor}
+.seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:6px;overflow:hidden;background:var(--sunk)}
+.seg button{border:0;background:none;padding:8px 12px;font-weight:600;font-size:13.5px;cursor:pointer;border-right:1px solid var(--line);min-height:38px}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+input[type=range]{width:100%;accent-color:var(--accent);margin:4px 0 12px}
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.num{padding:8px 10px;border-radius:6px;background:var(--sunk);border:1px solid var(--line)}
+.num b{display:block;font:700 26px/1.05 var(--f-display);font-variant-numeric:tabular-nums}
+.num span{font-size:12.5px;color:var(--muted)}
+.num.bad b{color:var(--bad)} .num.ok b{color:var(--ok)}
+
+/* Derecha: dirección + columnas */
+.addr{display:flex;flex-wrap:wrap;align-items:flex-end;gap:2px 0;margin-bottom:8px;font-size:13px}
+.addr .lead{font:600 14px var(--f-body);margin-right:8px;align-self:center}
+.addr .f{display:flex;flex-direction:column;align-items:center;padding:0 2px}
+.addr .b{font:600 15px var(--f-mono);padding:1px 5px;border-radius:4px;background:color-mix(in srgb,var(--c) 15%,var(--panel));color:var(--c);border:1px solid color-mix(in srgb,var(--c) 45%,transparent)}
+.addr .l{font-size:11.5px;color:var(--muted)}
+.addr .l b{color:var(--ink)}
+svg#sc{display:block;width:100%;height:auto;max-width:720px;margin:0 auto;user-select:none}
+#sc text{font-family:var(--f-body)}
+#sc .h{font:700 14px var(--f-display);fill:var(--ink)}
+#sc .s{font:600 10px var(--f-body);fill:var(--muted)}
+#sc .bn{font:700 14px var(--f-display);text-anchor:middle}
+#sc .tg{font:600 8.5px var(--f-body);fill:var(--tag);text-anchor:middle}
+#sc .ix{font:600 7.5px var(--f-body);fill:var(--muted)}
+#sc .vd{font:700 14px var(--f-display)}
+#sc .cp{font:600 13px var(--f-mono);fill:var(--wrd);font-variant-ligatures:none}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+/* Ejercicios, selector de caché y editor */
+.exbar{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.exb{border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:6px 12px;cursor:pointer;text-align:left;min-height:40px;display:flex;flex-direction:column;justify-content:center}
+.exb:hover{border-color:var(--accent)}
+.exb .t{font:700 15px/1.15 var(--f-display)}
+.exb .d{font-size:12px;color:var(--muted)}
+.exb[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel));box-shadow:inset 0 -3px 0 var(--accent)}
+.exb .x{font-size:11px;color:var(--bad);margin-left:6px}
+.enun{font-size:15px;padding:10px 12px;border-left:4px solid var(--accent);background:var(--sunk);border-radius:0 6px 6px 0;margin-bottom:12px}
+.enun .k{display:block;font:600 12px var(--f-display);letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:2px}
+.enun .et{font:700 20px/1.15 var(--f-display);margin-bottom:2px}
+.enun .k{margin:0}
+.enun p{margin:0 0 6px}.enun p:last-child{margin:0}
+.enun ol{margin:6px 0 0;padding-left:20px}
+.cfg{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;margin-bottom:10px}
+.fld{display:flex;flex-direction:column;gap:3px}
+.fld>span{font:600 12px var(--f-display);letter-spacing:.11em;text-transform:uppercase;color:var(--muted)}
+.seg button:disabled{opacity:.4;cursor:default}
+details.box2{margin-top:12px;border:1px solid var(--line);border-radius:6px;background:var(--sunk)}
+details.box2>summary{cursor:pointer;padding:9px 12px;font-weight:700;font-size:15px}
+details.box2>summary::marker{color:var(--accent)}
+details.box2>div{padding:0 12px 12px;font-size:15px}
+details.box2>div p{margin:0 0 8px}
+.cmp{border-collapse:collapse;width:100%;font-size:14px}
+.cmp th,.cmp td{white-space:nowrap;border-bottom:1px solid var(--line);padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums}
+.cmp th:first-child,.cmp td:first-child{text-align:left}
+.cmp thead th{font:600 12px var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.cmp tr.on td{background:color-mix(in srgb,var(--accent) 10%,var(--panel));font-weight:700}
+.cmp tr{cursor:pointer}
+.pre{font:13px/1.55 var(--f-mono);font-variant-ligatures:none;white-space:pre;overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:8px 10px;margin:6px 0}
+.edit textarea{width:100%;min-height:330px;border:1px solid var(--line-strong);border-radius:5px;background:var(--panel);color:var(--ink);font:13px/1.5 var(--f-mono);padding:8px;resize:vertical}
+.edit textarea.err{border-color:var(--bad)}
+.edit .msg{font-size:14px;margin-top:6px;min-height:1.4em}
+.edit .msg.err{color:var(--bad)} .edit .msg.ok{color:var(--ok)}
+.note2{font-size:13px;color:var(--muted)}
+.lab2{font:600 12px var(--f-display);letter-spacing:.11em;text-transform:uppercase;color:var(--muted);margin:14px 0 4px;padding-top:12px;border-top:1px solid var(--line)}
+.lab2+.lab2,.ctl+.lab2{border-top:0;padding-top:0;margin-top:4px}
+.cmpw{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.lh{font:600 12px var(--f-display);letter-spacing:.11em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.rd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.rd .lee{font:700 13px var(--f-display);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.rd .what{font:700 30px/1 var(--f-mono);font-variant-ligatures:none;color:var(--rc,var(--ink));min-width:9ch}
+.rd .res{font:700 13px var(--f-display);letter-spacing:.08em;text-transform:uppercase;padding:3px 10px;border-radius:4px;color:#fff;background:var(--rb,var(--line-strong));min-width:76px;text-align:center}
+.addr2{display:flex;align-items:flex-end;gap:2px 0;flex-wrap:nowrap;overflow-x:auto;margin-bottom:10px;padding-bottom:2px}
+.addr2>*{flex:none}
+.addr2 .dec{font:700 24px var(--f-mono);font-variant-numeric:tabular-nums;text-align:right;padding:0 8px 16px 0;white-space:nowrap}
+.addr2 .eq{font:600 20px var(--f-mono);color:var(--muted);padding:0 8px 18px 0}
+.addr2 .f{display:flex;flex-direction:column;align-items:center;padding:0 2px;min-width:5.2em}
+.addr2 .b{font:600 19px var(--f-mono);letter-spacing:.04em;padding:2px 7px;border-radius:5px;background:color-mix(in srgb,var(--c) 15%,var(--panel));color:var(--c);border:1px solid color-mix(in srgb,var(--c) 45%,transparent);white-space:nowrap}
+.addr2 .l{font-size:12.5px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.addr2 .l b{color:var(--ink)}
+.addr2 .blk{font:600 16px var(--f-body);padding:0 0 18px 10px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.addr2 .blk b{display:inline-block;text-align:left;font:700 20px var(--f-mono)}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="intro">
+      <div class="eyebrow">Tema 4 · Memoria · Memoria caché · Ejercicios</div>
+      <h1>Del código a la caché</h1>
+      <p class="lede">Ejecuta el programa lectura a lectura y mira <b>qué dirección genera cada lectura, dónde la busca la caché y si acierta o falla</b>. Cambia la caché para comparar los fallos del mismo código.</p>
+    </div>
+    <div class="hstat" id="hstat" aria-label="Resultado del programa entero"></div>
+  </div>
+</header>
+<nav class="steps" aria-label="Ejercicios"><div class="wrap" id="exbar"></div></nav>
+<main class="wrap">
+  <div class="grid">
+    <section class="panel left" aria-label="Programa">
+      <div class="head"><div class="ti"><div class="k">El programa</div><h2 id="exT"></h2><div class="fig" id="exF"></div></div></div>
+      <div class="code" id="code"></div>
+      <div class="say" id="say" role="status" aria-live="polite"></div>
+      <div class="cfg">
+        <div class="fld"><span>Caché</span><div class="seg" id="ways" role="group" aria-label="Tipo de caché"></div></div>
+        <div class="fld"><span>Reemplazo</span><div class="seg" id="repl" role="group" aria-label="Política de reemplazo"><button type="button" data-v="lru">LRU</button><button type="button" data-v="fifo">FIFO</button><button type="button" data-v="rand">Aleatorio</button></div></div>
+      </div>
+      <div class="lab2">Controles de la simulación</div>
+      <div class="ctl">
+        <button class="btn" id="reset" type="button" aria-label="Volver al principio"><svg viewBox="0 0 16 16"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg></button>
+        <button class="btn primary" id="step" type="button">Paso<svg viewBox="0 0 16 16"><path d="M5 2v12l8-6z"/></svg></button>
+        <button class="btn" id="miss" type="button">Siguiente fallo</button>
+        <button class="btn" id="play" type="button"></button>
+      </div>
+      <div class="lab2">Velocidad</div>
+      <div class="ctl"><div class="seg" id="spd" role="group" aria-label="Velocidad"><button type="button" data-v="slow">Lenta</button><button type="button" data-v="miss">Rápida en los aciertos</button><button type="button" data-v="fast">Muy rápida</button></div></div>
+      <input type="range" id="scrub" min="0" max="1" value="0" aria-label="Lecturas hechas">
+      <div class="nums" id="nums"></div>
+    </section>
+    <section class="panel" aria-label="Dirección, memoria y caché">
+      <div class="head"><div class="ti"><div class="k">La memoria</div><h2 id="cT"></h2><div class="fig" id="cF"></div></div></div>
+      <div id="addr"></div>
+      <svg id="sc" viewBox="0 0 610 460" role="img" aria-label="Bloques de memoria del programa y caché"><defs><marker id="ahg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ok)"/></marker><marker id="ahb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--bad)"/></marker></defs><g id="base"></g><g id="fx"></g></svg>
+      <div class="cmpw"><div class="lh">El mismo programa con cada caché · fallos de todas las lecturas</div><div id="cmp" style="overflow-x:auto"></div></div>
+    </section>
+  </div>
+</main>
+<script>
+{
+/* =====================================================================
+   EJERCICIOS
+   Para añadir uno, copia una ficha, cámbiala y añádela a esta lista.
+   Campos: memoria (mp, cache, bloque, en palabras, potencias de 2);
+   vectores (dirección base de cada uno); codigo (líneas que se ven);
+   bucles, de fuera a dentro (var, desde, hasta sin incluir, paso
+   opcional, linea del código); accesos (linea del cuerpo y lecturas
+   en orden: "A[i]", "B[2*i+1]", "M[j*64+i]"; se admiten + - * / % y
+   paréntesis); cache inicial (1, 2, 4, 8 o "total"); enunciado
+   (párrafos separados por una línea en blanco; «1.», «2.»… = lista).
+   Si una ficha tiene un error, la demo lo dice al abrirla.
+   ===================================================================== */
+const EJERCICIOS = [
+  {
+    "id": "ej2-producto-escalar",
+    "titulo": "Ejercicio 30 nov · Producto escalar",
+    "fuente": "Del 100 % de fallos al compromiso",
+    "enunciado": "Con la MP y la MC de los datos comunes, un programa calcula cinco veces el producto escalar de dos vectores de 64 elementos. Cada elemento ocupa una palabra. El vector A empieza en la dirección 0 y el vector B en la 4096. La variable s está en un registro, así que solo cuentan los accesos a A y B, que se hacen en el orden A[i], B[i]. La caché está vacía al empezar y, cuando hay elección, se reemplaza con LRU.\n\n1. ¿Qué bloques de MP ocupa cada vector? Parte en campos las direcciones de A[0] y de B[0] para correspondencia directa, asociativa por conjuntos de 2 vías y totalmente asociativa.\n2. Calcula la tasa de fallos con correspondencia directa. ¿Qué está pasando?\n3. Calcula la tasa de fallos con una caché totalmente asociativa.\n4. Calcula la tasa de fallos con una caché asociativa por conjuntos de 2 vías.",
+    "memoria": { "mp": 4194304, "cache": 4096, "bloque": 8 },
+    "vectores": { "A": 0, "B": 4096 },
+    "codigo": [
+      "for (r = 0; r < 5; r++)",
+      "    for (i = 0; i < 64; i++)",
+      "        s = s + A[i] * B[i];"
+    ],
+    "bucles": [
+      { "var": "r", "desde": 0, "hasta": 5, "linea": 0 },
+      { "var": "i", "desde": 0, "hasta": 64, "linea": 1 }
+    ],
+    "accesos": { "linea": 2, "lee": ["A[i]", "B[i]"] },
+    "cache": 1,
+    "solucion": "Con correspondencia directa, A y B se expulsan mutuamente y fallan el 100 % de los accesos. La caché de 2 vías baja al 2,5 % de fallos, igual que la totalmente asociativa, pero con 2 comparadores en lugar de 512.\n\n1. Bloques y campos. Cada vector ocupa 64 / 8 = 8 bloques. A va de la dirección 0 a la 63 (bloques 0 a 7) y B de la 4096 a la 4159 (bloques 512 a 519). B[i] está siempre 4096 palabras después de A[i], justo el tamaño de la caché, así que sus bloques se diferencian en 512.\n\n    A[0] = 0    = 0000000000000000000 000   (bloque 0)\n    B[0] = 4096 = 0000000001000000000 000   (bloque 512)\n\n               Directa                 2 vías                      Total\n    A[0]   et 0000000000 | l 000000000   et 00000000000 | c 00000000   et 0\n    B[0]   et 0000000001 | l 000000000   et 00000000010 | c 00000000   et 512\n\nEn directa, A[0] y B[0] caen en la línea 0 con etiquetas 0 y 1. Con 2 vías caen en el conjunto 0 con etiquetas 0 y 2. En general, el bloque k de A y el bloque 512 + k de B caen en la misma línea k (directa) y en el mismo conjunto k (2 vías), porque 512 es múltiplo de 512 y de 256.\n\n2. Correspondencia directa: 100 % de fallos. A[0] falla y trae el bloque 0 a la línea 0. B[0] falla y trae el bloque 512 a la misma línea, expulsando al 0. A[1] está en el bloque 0, que ya no está: falla y expulsa al 512. B[1] falla y expulsa al 0. Este ping-pong se repite en cada acceso. Hay 5 · 64 · 2 = 640 accesos y 640 fallos: tasa de fallos del 100 %. La localidad espacial es perfecta y no sirve de nada, porque cada bloque se expulsa antes de usar su segunda palabra. Todos son fallos por conflicto: 511 líneas de 512 siguen libres.\n\n3. Totalmente asociativa: 2,5 % de fallos. Los 16 bloques distintos caben en las 512 vías. Solo falla la primera palabra de cada bloque en la primera pasada: 16 fallos obligatorios. 16 / 640 = 2,5 % de fallos (97,5 % de aciertos).\n\n4. Asociativa por conjuntos de 2 vías: 2,5 % de fallos. Cada conjunto k recibe exactamente dos bloques, el k de A y el 512 + k de B, y tiene dos vías: conviven. En la primera pasada fallan A[8k] y B[8k] y aciertan las 7 parejas siguientes. Las cuatro pasadas restantes aciertan siempre. 16 fallos de 640: 2,5 %, lo mismo que la totalmente asociativa."
+  },
+  {
+    "id": "ej-diap36",
+    "titulo": "Ejemplo y ejercicios 5 y 6",
+    "fuente": "Diapositivas 36–40, 53 y 54",
+    "enunciado": "Un computador tiene una MP de 64 Kpal de 32 bits y una caché de 4 Kpal con 64 palabras por bloque, inicialmente vacía. La CPU lee consecutivamente las posiciones 0, 1, 2… 4351 y repite 8 veces más esta secuencia. A es un vector de float que empieza en la dirección 0.\n\nCalcular la tasa de aciertos con correspondencia directa (ejemplo), totalmente asociativa con LRU (ejercicio 5) y asociativa por conjuntos de 2 vías con LRU (ejercicio 6).",
+    "memoria": { "mp": 65536, "cache": 4096, "bloque": 64 },
+    "vectores": { "A": 0 },
+    "codigo": [
+      "for (j = 0; j < 9; j++)",
+      "    for (i = 0; i <= 4351; i++)",
+      "        a = a + A[i];"
+    ],
+    "bucles": [
+      { "var": "j", "desde": 0, "hasta": 9, "linea": 0 },
+      { "var": "i", "desde": 0, "hasta": 4352, "linea": 1 }
+    ],
+    "accesos": { "linea": 2, "lee": ["A[i]"] },
+    "cache": 1,
+    "solucion": "4352 / 64 = 68 bloques (0–67) para 64 bloques de caché.\n\nDirecta: en la 1.ª pasada falla la primera palabra de cada bloque (68 fallos). En las otras 8, los bloques 0–3 y 64–67 se echan entre sí: 8 fallos por pasada. 68 + 8 · 8 = 132 fallos; H = 39 036 / 39 168 = 99,7 %.\n\nTotalmente asociativa con LRU (ejercicio 5): cuando hace falta sitio, LRU echa el bloque que el bucle va a pedir antes. Fallan los 68 bloques en las 9 pasadas: 612 fallos; H = 98,4 %. Con reemplazo aleatorio, unos 130: LRU no siempre es el mejor.\n\n2 vías con LRU (ejercicio 6): los conjuntos 0–3 reciben tres bloques para dos vías y fallan los tres en cada pasada. 68 + 8 · 12 = 164 fallos; H = 99,6 %."
+  },
+  {
+    "id": "ej-ejemplo2",
+    "titulo": "Ejemplo II · un vector, cuatro pasadas",
+    "fuente": "Diapositivas 83–98",
+    "enunciado": "Un computador tiene una MP de 16 Kpal de 32 bits y una caché de 2 Kpal con 32 palabras por bloque, inicialmente vacía. La CPU lee consecutivamente las posiciones 0, 1, 2… 2175 y repite 3 veces más. Reemplazo LRU.\n\nCalcular la tasa de aciertos con correspondencia directa y con asociativa por conjuntos de grado 2.",
+    "memoria": { "mp": 16384, "cache": 2048, "bloque": 32 },
+    "vectores": { "A": 0 },
+    "codigo": [
+      "for (j = 0; j < 4; j++)",
+      "    for (i = 0; i <= 2175; i++)",
+      "        a = a + A[i];"
+    ],
+    "bucles": [
+      { "var": "j", "desde": 0, "hasta": 4, "linea": 0 },
+      { "var": "i", "desde": 0, "hasta": 2176, "linea": 1 }
+    ],
+    "accesos": { "linea": 2, "lee": ["A[i]"] },
+    "cache": 1,
+    "solucion": "2176 / 32 = 68 bloques para 64 bloques de caché.\n\nDirecta: 68 fallos en la 1.ª pasada y 8 en cada una de las otras 3. 92 fallos; H = 8612 / 8704 = 98,9 %.\n\n2 vías con LRU: en los conjuntos 0–3 hay tres bloques para dos vías y LRU echa siempre el que se va a pedir (diapositivas 90–97). 68 + 3 · 12 = 104 fallos; H = 8600 / 8704 = 98,8 %."
+  }
+];
+/* ===================================================================== */
+
+const $ = id => document.getElementById(id);
+const fi = x => Math.round(x).toLocaleString('es-ES');
+const pc = (h, n) => n ? (100 * h / n).toLocaleString('es-ES', { maximumFractionDigits: 2 }) + ' %' : '—';
+const bin = (x, n) => n > 0 ? x.toString(2).padStart(n, '0') : '';
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const lg = x => Math.round(Math.log2(x));
+const isPow2 = x => Number.isInteger(x) && x > 0 && (x & (x - 1)) === 0;
+const fW = w => w >= 1048576 ? `${w / 1048576} Mpal` : w >= 1024 ? `${w / 1024} Kpal` : `${w} pal`;
+const RED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function mkRng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+/* ===== Expresiones de los índices: números, variables, + - * / % y paréntesis ===== */
+function compile(src) {
+  const toks = String(src).match(/\d+|[A-Za-z_]\w*|[-+*/%()]|\S/g) || [];
+  let p = 0;
+  const bad = m => { throw new Error(`No entiendo el índice «${src}»: ${m}`); };
+  const prim = () => {
+    const t = toks[p++];
+    if (t === '(') { const v = sum(); if (toks[p++] !== ')') bad('falta un paréntesis'); return v; }
+    if (t === '-') { const v = prim(); return e => -v(e); }
+    if (/^\d+$/.test(t || '')) { const n = +t; return () => n; }
+    if (/^[A-Za-z_]\w*$/.test(t || '')) return e => { if (!(t in e)) throw new Error(`La variable «${t}» no es de ningún bucle`); return e[t]; };
+    return bad(t === undefined ? 'está incompleto' : `sobra «${t}»`);
+  };
+  const prod = () => { let v = prim(); while ('*/%'.includes(toks[p]) && toks[p]) { const o = toks[p++], l = v, r = prim(); v = o === '*' ? e => l(e) * r(e) : o === '/' ? e => Math.trunc(l(e) / r(e)) : e => l(e) % r(e); } return v; };
+  const sum = () => { let v = prod(); while ((toks[p] === '+' || toks[p] === '-')) { const o = toks[p++], l = v, r = prod(); v = o === '+' ? e => l(e) + r(e) : e => l(e) - r(e); } return v; };
+  const f = sum(); if (p < toks.length) bad(`sobra «${toks[p]}»`); return f;
+}
+
+/* ===== De la ficha a la lista de lecturas ===== */
+function build(E) {
+  const m = E.memoria || {};
+  for (const k of ['mp', 'cache', 'bloque']) if (!isPow2(m[k])) throw new Error(`memoria.${k} tiene que ser una potencia de 2 (en palabras)`);
+  if (m.cache >= m.mp) throw new Error('La caché tiene que ser más pequeña que la MP');
+  if (m.bloque > m.cache / 2) throw new Error('El bloque es demasiado grande para la caché');
+  if (!Array.isArray(E.codigo) || !E.codigo.length) throw new Error('Falta el código');
+  const L = (E.bucles || []).map(b => {
+    const paso = b.paso || 1, n = Math.ceil((b.hasta - b.desde) / paso);
+    if (!/^[A-Za-z_]\w*$/.test(b.var || '') || !Number.isInteger(b.desde) || !Number.isInteger(b.hasta) || !(n > 0)) throw new Error(`Revisa el bucle «${b.var}»: hacen falta var, desde y hasta (enteros, hasta > desde)`);
+    return { ...b, paso, n };
+  });
+  if (!L.length) throw new Error('Hace falta al menos un bucle');
+  const ops = ((E.accesos || {}).lee || []).map(s => {
+    const mm = String(s).match(/^\s*([A-Za-z_]\w*)\s*\[(.+)\]\s*$/);
+    if (!mm) throw new Error(`No entiendo la lectura «${s}»: escríbela como A[i]`);
+    if (!(mm[1] in (E.vectores || {}))) throw new Error(`El vector ${mm[1]} no está en «vectores»`);
+    return { txt: s.trim(), arr: mm[1], f: compile(mm[2]) };
+  });
+  if (!ops.length) throw new Error('Faltan las lecturas en accesos.lee');
+  const iters = L.reduce((x, b) => x * b.n, 1), N = iters * ops.length;
+  if (N > 400000) throw new Error(`Son ${fi(N)} lecturas; el máximo es 400 000`);
+  const addr = new Int32Array(N), opOf = new Uint8Array(N), idx = new Int32Array(N), vars = {};
+  for (let it = 0, k = 0; it < iters; it++) {
+    let r = it;
+    for (let q = L.length - 1; q >= 0; q--) { const b = L[q]; vars[b.var] = b.desde + (r % b.n) * b.paso; r = Math.floor(r / b.n); }
+    ops.forEach((o, oi) => {
+      const ix = o.f(vars), a = E.vectores[o.arr] + ix;
+      if (!(a >= 0 && a < m.mp)) throw new Error(`${o.arr}[${ix}] cae en la dirección ${a}, fuera de la MP`);
+      addr[k] = a; opOf[k] = oi; idx[k] = ix; k++;
+    });
+  }
+  // Bloques que usa cada vector, por orden
+  const groups = Object.keys(E.vectores).map(v => ({ v, blocks: [] })), seen = new Set(), gOf = {};
+  groups.forEach((g, gi) => { gOf[g.v] = gi; });
+  for (let k = 0; k < N; k++) { const b = Math.floor(addr[k] / m.bloque); if (!seen.has(b)) { seen.add(b); groups[gOf[ops[opOf[k]].arr]].blocks.push(b); } }
+  groups.forEach(g => g.blocks.sort((x, y) => x - y));
+  return { E, mem: m, L, ops, iters, N, addr, opOf, idx, groups: groups.filter(g => g.blocks.length), nB: m.cache / m.bloque, perPass: N / L[0].n };
+}
+function varsAt(P, k) {
+  const it = Math.floor(k / P.ops.length), out = {}; let r = it;
+  for (let q = P.L.length - 1; q >= 0; q--) { const b = P.L[q]; out[b.var] = b.desde + (r % b.n) * b.paso; r = Math.floor(r / b.n); }
+  return out;
+}
+
+/* ===== Caché de nB bloques con N vías ===== */
+function mkSim(P, Nw, repl) {
+  const nB = P.nB, S = nB / Nw, bw = P.mem.bloque, s = { Nw, S, repl };
+  s.reset = () => { s.slot = new Int32Array(nB).fill(-1); s.last = new Int32Array(nB).fill(-1); s.ins = new Int32Array(nB).fill(-1); s.where = new Map(); s.seen = new Set(); s.t = 0; s.rng = mkRng(20261130); };
+  s.step = () => {
+    const k = s.t++, a = P.addr[k], blk = Math.floor(a / bw), set = blk % S, base = set * Nw;
+    let w = s.where.has(blk) ? s.where.get(blk) : -1, hit = w >= 0, vic = -1, comp = !s.seen.has(blk);
+    if (!hit) {
+      for (let j = base; j < base + Nw; j++) if (s.slot[j] < 0) { w = j; break; }
+      if (w < 0) {
+        if (Nw === 1) w = base;
+        else if (repl === 'rand') w = base + Math.floor(s.rng() * Nw);
+        else { const key = repl === 'fifo' ? s.ins : s.last; w = base; for (let j = base + 1; j < base + Nw; j++) if (key[j] < key[w]) w = j; }
+        vic = s.slot[w]; s.where.delete(vic);
+      }
+      s.slot[w] = blk; s.where.set(blk, w); s.ins[w] = k;
+    }
+    s.seen.add(blk); s.last[w] = k;
+    return { k, a, blk, word: a % bw, set, tag: Math.floor(blk / S), hit, slot: w, vic, comp };
+  };
+  s.reset(); return s;
+}
+function runFull(P, Nw, repl) {
+  const key = Nw + repl; P.runs = P.runs || {};
+  if (P.runs[key]) return P.runs[key];
+  const s = mkSim(P, Nw, repl), MISS = new Uint8Array(P.N), PREF = new Int32Array(P.N + 1), used = new Set();
+  let comp = 0;
+  for (let k = 0; k < P.N; k++) { const e = s.step(); MISS[k] = e.hit ? 0 : 1; if (e.comp) comp++; PREF[k + 1] = PREF[k] + MISS[k]; used.add(e.slot); }
+  return P.runs[key] = { MISS, PREF, used, comp };
+}
+const wayOpts = nB => [1, 2, 4, 8].filter(w => w < nB).concat([nB]);
+const wName = (w, nB) => w === 1 ? 'Directa' : w >= nB ? 'Totalmente asociativa' : `${w} vías`;
+
+/* ===== Estado ===== */
+const st = { P: null, Nw: 1, repl: 'lru', d: 0, sim: null, ev: null, spd: 'slow', playing: false, ex: 0 };
+const ALL = () => EJERCICIOS.map(E => ({ E, mine: false }));
+const R = () => runFull(st.P, st.Nw, st.repl);
+const DIR = () => st.Nw === 1, TOT = () => st.Nw >= st.P.nB;
+function setD(d) {
+  d = Math.max(0, Math.min(st.P.N, d));
+  if (d < st.d || !st.sim) { st.sim = mkSim(st.P, st.Nw, st.repl); st.ev = null; st.d = 0; }
+  while (st.d < d - 1) { st.sim.step(); st.d++; }
+  if (st.d < d) { st.ev = st.sim.step(); st.d++; }
+}
+function geomNow() {
+  const m = st.P.mem, S = st.P.nB / st.Nw, wb = lg(m.bloque), sb = lg(S), ab = lg(m.mp);
+  return { wb, sb, tb: ab - wb - sb, ab, S };
+}
+
+/* ===== Textos ===== */
+function paras(t) {
+  return String(t || '').split(/\n\s*\n/).map(p => {
+    const lines = p.split('\n');
+    if (lines.every(l => /^ {4}/.test(l) || !l.trim())) return `<div class="pre">${esc(lines.map(l => l.slice(4)).join('\n'))}</div>`;
+    if (lines.every(l => /^\s*\d+\.\s/.test(l))) return `<ol>${lines.map(l => `<li>${esc(l.replace(/^\s*\d+\.\s*/, ''))}</li>`).join('')}</ol>`;
+    return `<p>${esc(p)}</p>`;
+  }).join('');
+}
+function renderEx() {
+  const E = st.P.E, m = st.P.mem;
+  $('exbar').innerHTML = ALL().map(({ E: e }, i) => `<button class="stp${i === st.ex ? ' cur' : ''}" type="button" data-i="${i}" aria-pressed="${i === st.ex}"><span class="n">${i + 1}</span><span class="t"><b>${esc(e.titulo || 'Sin título')}</b><small>${esc(e.fuente || '')}</small></span></button>`).join('');
+  $('exT').textContent = E.titulo || ''; $('exF').innerHTML = `${E.fuente ? esc(E.fuente) + ' · ' : ''}MP de ${fW(m.mp)} · caché de ${fW(m.cache)} · bloques de ${m.bloque} palabras`;
+  $('ways').innerHTML = wayOpts(st.P.nB).map(w => `<button type="button" data-v="${w}">${wName(w, st.P.nB)}</button>`).join('');
+  $('scrub').max = st.P.N;
+}
+function renderCmp() {
+  const P = st.P, rows = wayOpts(P.nB).map(w => { const r = ['lru', 'fifo', 'rand'].map(x => runFull(P, w, x).PREF[P.N]); return { w, r }; });
+  $('cmp').innerHTML = `<p class="note2" style="margin:0 0 6px">Fallos de todo el programa (${fi(P.N)} lecturas). Pulsa una fila para cambiar de caché; la que está en uso va resaltada.</p><table class="cmp"><thead><tr><th>Caché</th><th>LRU</th><th>FIFO</th><th>Aleatorio</th></tr></thead><tbody>${rows.map(({ w, r }) => `<tr data-w="${w}" class="${w === st.Nw ? 'on' : ''}"><td>${wName(w, P.nB)}</td>${r.map(x => `<td>${fi(x)} <span class="note2">· ${pc(x, P.N)}</span></td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function renderCode(anim) {
+  const P = st.P, ev = st.ev, m = ev && !ev.hit, v = ev ? varsAt(P, ev.k) : null, op = ev ? P.ops[P.opOf[ev.k]] : null;
+  const accLine = P.E.accesos.linea, loopAt = {}; P.L.forEach(b => { if (Number.isInteger(b.linea)) loopAt[b.linea] = b.var; });
+  const firstInner = ev && P.L.slice(1).every(b => v[b.var] === b.desde) && P.opOf[ev.k] === 0;
+  $('code').innerHTML = P.E.codigo.map((t, n) => {
+    const c = String(t).match(/^(.*?)(\/\/.*)?$/);
+    let val = '', cls = '';
+    if (v && loopAt[n] !== undefined) val = `${loopAt[n]} = ${fi(v[loopAt[n]])}`;
+    if (ev && n === accLine) { val = `${op.arr}[${fi(P.idx[ev.k])}] · ${m ? 'fallo' : 'acierto'}`; cls = m ? ' on miss' : ' on hit'; }
+    if (ev && firstInner && n === P.L[0].linea && P.L.length > 1) cls = ' on';
+    return `<div class="ln${cls}"><span>${esc(c[1])}${c[2] ? `<span class="cm">${esc(c[2])}</span>` : ''}</span><span class="v">${val}</span></div>`;
+  }).join('');
+  if (anim && !RED && $('code').children[accLine]) $('code').children[accLine].classList.add('flash');
+  let h, sc = 'var(--line-strong)';
+  if (!ev) h = `La caché está vacía. Pulsa <b>Paso</b> para hacer la primera lectura, <code>${esc(P.ops[0].arr)}[${fi(P.idx[0])}]</code>.`;
+  else {
+    const nm = `${esc(op.arr)}[${fi(P.idx[ev.k])}]`, g = geomNow();
+    const where = DIR() ? `la línea ${ev.slot}` : TOT() ? `la vía ${ev.slot}` : `la vía ${ev.slot % st.Nw} del conjunto ${ev.set}`;
+    const why = st.repl === 'lru' ? 'el que lleva más tiempo sin usarse (LRU)' : st.repl === 'fifo' ? 'el que entró antes (FIFO)' : 'elegido al azar';
+    if (ev.hit) { h = `<b class="ok">Acierto.</b> ${nm} está en el bloque ${fi(ev.blk)}, que está en ${where}.${TOT() ? ` Se han comparado las ${fi(st.P.nB)} etiquetas a la vez.` : !DIR() ? ` Se han comparado las ${st.Nw} etiquetas del conjunto.` : ''}`; sc = 'var(--ok)'; }
+    else if (DIR()) { h = `<b class="bad">Fallo.</b> ${nm} está en el bloque ${fi(ev.blk)}, que va a la línea ${ev.slot}. Se trae el bloque entero${ev.vic >= 0 ? ` y sale el bloque ${fi(ev.vic)}` : ''}.`; sc = 'var(--bad)'; }
+    else { h = `<b class="bad">Fallo.</b> El bloque ${fi(ev.blk)} (${nm}) no está ${TOT() ? 'en la caché' : `en el conjunto ${ev.set}`}. ${ev.vic >= 0 ? `${TOT() ? 'La caché está llena' : 'El conjunto está lleno'}: sale el bloque ${fi(ev.vic)}, ${why}, y el ${fi(ev.blk)} entra en ${where}.` : `Hay sitio: entra en ${where}.`}`; sc = 'var(--bad)'; }
+  }
+  $('say').innerHTML = h; $('say').style.setProperty('--sc', sc);
+  const f = R().PREF[st.d], hit = st.d - f;
+  $('nums').innerHTML = `<div class="num"><b>${fi(st.d)}</b><span>lecturas de ${fi(P.N)}</span></div><div class="num bad"><b>${fi(f)}</b><span>fallos · ${pc(f, st.d)}</span></div><div class="num ok"><b>${fi(hit)}</b><span>aciertos</span></div><div class="num"><b>${pc(hit, st.d)}</b><span>tasa de aciertos</span></div>`;
+}
+function renderAddr() {
+  const P = st.P, ev = st.ev, g = geomNow(), dW = String(P.mem.mp - 1).length, bW = String(Math.floor((P.mem.mp - 1) / P.mem.bloque)).length;
+  const op = ev ? P.ops[P.opOf[ev.k]] : null, gi = op ? P.groups.findIndex(x => x.v === op.arr) : 0;
+  const what = ev ? `${esc(op.arr)}[${P.idx[ev.k]}]` : '—', m = ev && !ev.hit;
+  const F = [['tag', g.tb, ev ? ev.tag : null, 'etiq.', 'var(--tag)'], g.sb ? ['set', g.sb, ev ? ev.set : null, DIR() ? 'línea' : 'conjunto', 'var(--lin)'] : null, g.wb ? ['word', g.wb, ev ? ev.word : null, 'palabra', 'var(--wrd)'] : null].filter(Boolean);
+  $('addr').innerHTML = `<div class="rd" style="--rc:${ev ? ARRC[gi % ARRC.length] : 'var(--muted)'}"><span class="lee">Lee</span><span class="what">${what}</span><span class="res" style="--rb:${!ev ? 'var(--line-strong)' : m ? 'var(--bad)' : 'var(--ok)'}">${!ev ? 'esperando' : m ? 'fallo' : 'acierto'}</span></div>
+    <div class="addr2"><span class="dec" style="min-width:${dW + 1}ch">${ev ? ev.a : '—'}</span><span class="eq">=</span>${F.map(([k, n, v, l, c]) => `<span class="f" style="--c:${c}"><span class="b">${v === null ? '·'.repeat(n) : bin(v, n)}</span><span class="l">${l} <b>${v === null ? '' : v}</b> · ${n} bits</span></span>`).join('')}<span class="blk">→ bloque <b style="min-width:${bW}ch">${ev ? ev.blk : ''}</b></span></div>`;
+}
+/* ===== Escena: bloques del programa a la izquierda, caché a la derecha ===== */
+const CWc = 31, CHc = 34, GAP = 5, PX = CWc + GAP, PY = CHc + GAP, GX0 = 6, GUT = 22, CX0 = GX0 + 8 * PX + GUT, GY0 = 74, W = 610;
+const ARRC = ['var(--b0)', 'var(--b1)', 'var(--ok)', 'var(--tag)'];
+let LAY = null;   // posiciones de los bloques y de las vías que se ven
+function layout() {
+  const P = st.P, run = R(), nB = P.nB, Nw = st.Nw, S = nB / Nw, mp = new Map(), sl = new Map(), notes = [];
+  // Memoria: un grupo por vector, 8 bloques por fila
+  let y = GY0, gl = [];
+  P.groups.forEach((g, gi) => {
+    gl.push({ v: g.v, y, first: g.blocks[0], last: g.blocks[g.blocks.length - 1], n: g.blocks.length, gi });
+    y += 16;
+    g.blocks.forEach((b, q) => mp.set(b, { x: GX0 + (q % 8) * PX, y: y + Math.floor(q / 8) * PY, gi }));
+    y += Math.ceil(g.blocks.length / 8) * PY + 6;
+  });
+  const mpBottom = y;
+  // Caché: qué conjuntos y vías se dibujan (como mucho 64 casillas)
+  let sets, wTo = Nw;
+  const usedSets = [...new Set([...run.used].map(s => Math.floor(s / Nw)))].sort((a, b) => a - b);
+  if (nB <= 64) sets = [...Array(S).keys()];
+  else if (S === 1) { sets = [0]; const mx = Math.max(...run.used); wTo = Math.min(Nw, Math.max(8, Math.ceil((mx + 1) / 8) * 8)); if (wTo > 64) wTo = 64; }
+  else { const cap = Math.max(1, Math.floor(64 / Nw)); sets = usedSets.slice(0, cap); }
+  const per = Nw >= 8 ? 8 : 8, perSetRow = Nw < 8 ? 8 / Nw : 0;
+  let q = 0, cy = GY0 + 16;
+  sets.forEach(s => {
+    for (let j = 0; j < Math.min(wTo, Nw); j++) {
+      const col = q % 8, row = Math.floor(q / 8), gx = Nw < 8 ? Math.floor(col / Nw) * 0 : 0;
+      sl.set(s * Nw + j, { x: CX0 + col * PX + gx, y: cy + row * PY, s, j });
+      q++;
+    }
+    if (Nw < 8 && sets.length > 1) { /* conjuntos seguidos en la misma fila */ }
+  });
+  const cRows = Math.ceil(q / 8), cBottom = cy + cRows * PY;
+  if (nB > 64) {
+    if (S === 1) notes.push(`Se ven las vías 0–${wTo - 1}; las otras ${fi(Nw - wTo)} no se llegan a usar.`);
+    else if (sets.length < S) notes.push(`Se ven ${DIR() ? 'las líneas' : 'los conjuntos'} que usa el programa (${sets.length} de ${fi(S)}): ${rangeTxt(sets)}. ${usedSets.length > sets.length ? `Hay ${usedSets.length - sets.length} más que no caben.` : `Los otros ${fi(S - sets.length)} siguen vacíos.`}`);
+  }
+  const CPU = { x: CX0, y: cBottom + 8, w: 8 * PX - GAP, h: 32 };
+  const nl = notes.reduce((x, t) => x + wrap(t).length, 0);
+  const H = Math.max(mpBottom + 34, CPU.y + CPU.h + 30 + nl * 12.5);
+  return { mp, sl, gl, CPU, H, notes, cBottom, sets };
+}
+function wrap(t, max = 54) { const out = []; let cur = ''; for (const w of String(t).split(' ')) { if ((cur + ' ' + w).trim().length > max && cur) { out.push(cur); cur = w; } else cur = (cur + ' ' + w).trim(); } if (cur) out.push(cur); return out; }
+const wtext = (x, y, t, cls, max, lh = 12.5) => wrap(t, max).map((l, i) => `<text class="${cls}" x="${x}" y="${y + i * lh}">${esc(l)}</text>`).join('');
+function rangeTxt(a) { const out = []; for (let i = 0; i < a.length; i++) { let j = i; while (j + 1 < a.length && a[j + 1] === a[j] + 1) j++; out.push(j > i ? `${a[i]}–${a[j]}` : `${a[i]}`); i = j; } return out.join(', '); }
+function arcD(x0, y0, x1, y1) {
+  const dx = Math.abs(x1 - x0), lift = Math.min(46, 18 + dx * .07), top = Math.min(y0, y1) - lift;
+  return `M${x0} ${y0}C${x0} ${top + (y0 - top) * .1} ${x1} ${top + (y1 - top) * .1} ${x1} ${y1}`;
+}
+const posM = b => LAY.mp.get(b), posC = s => LAY.sl.get(s);
+const blkArc = (b, s) => { const p = posM(b), q = posC(s); if (!p || !q) return null; return arcD(p.x + CWc / 2, p.y, q.x + CWc / 2, q.y - 2); };
+function sample(d, n = 28) {
+  const NS = 'http://www.w3.org/2000/svg', p = document.createElementNS(NS, 'path');
+  p.setAttribute('d', d); p.setAttribute('visibility', 'hidden'); $('fx').appendChild(p);
+  const Lp = p.getTotalLength(), pts = Array.from({ length: n + 1 }, (_, q) => { const t = p.getPointAtLength(Lp * q / n); return [t.x, t.y]; });
+  p.remove(); return pts;
+}
+const colOf = b => { const p = posM(b); return p ? ARRC[p.gi % ARRC.length] : 'var(--line-strong)'; };
+function renderScene(anim) {
+  const P = st.P, s = st.sim, ev = st.ev, m = ev && !ev.hit, o = [], Nw = st.Nw, g = geomNow();
+  const inC = new Set(); for (const b of s.slot) if (b >= 0) inC.add(b);
+  // Edad dentro de cada conjunto (LRU) u orden de llegada (FIFO); vía que sale en el próximo fallo del conjunto actual
+  const age = new Map(); let next = -1;
+  if (Nw > 1 && st.repl !== 'rand') {
+    const key = st.repl === 'fifo' ? s.ins : s.last;
+    for (const set of LAY.sets) {
+      const idx = []; for (let j = 0; j < Nw; j++) if (s.slot[set * Nw + j] >= 0) idx.push(set * Nw + j);
+      idx.sort((a, b) => key[b] - key[a]).forEach((sl, r) => age.set(sl, r));
+      if (ev && set === ev.set && idx.length === Nw) next = idx[idx.length - 1];
+    }
+  }
+  o.push(`<text class="h" x="${GX0}" y="18">Memoria principal · bloques del programa</text><text class="s" x="${GX0}" y="33">más oscuro si el bloque está en la caché</text>`);
+  o.push(`<text class="h" x="${CX0}" y="18">Caché · ${DIR() ? `directa, ${fi(P.nB)} líneas` : TOT() ? `totalmente asociativa, ${fi(P.nB)} vías` : `${fi(g.S)} conjuntos de ${Nw} vías`}</text>` + wtext(CX0, 33, `${DIR() ? 'línea = bloque mod ' + fi(g.S) + '; abajo, la etiqueta' : TOT() ? 'cualquier vía' : 'conjunto = bloque mod ' + fi(g.S) + '; cualquier vía del conjunto'}${Nw > 1 ? (st.repl === 'lru' ? '; abajo, la edad LRU' : st.repl === 'fifo' ? '; abajo, el orden de llegada' : '') : ''}`, 's', 54));
+  LAY.gl.forEach(gr => o.push(`<text class="s" x="${GX0}" y="${gr.y + 11}" style="fill:${ARRC[gr.gi % ARRC.length]};font-weight:700">${esc(gr.v)} · ${gr.n} ${gr.n === 1 ? 'bloque' : 'bloques'} (${fi(gr.first)}${gr.n > 1 ? `–${fi(gr.last)}` : ''})</text>`));
+  for (const [b, p] of LAY.mp) {
+    const cur = ev && b === ev.blk, inc = inC.has(b), c = ARRC[p.gi % ARRC.length];
+    o.push(`<rect x="${p.x}" y="${p.y}" width="${CWc}" height="${CHc}" rx="4" fill="${c}" fill-opacity="${cur ? .6 : inc ? .3 : .08}" stroke="${cur ? 'var(--ink)' : c}" stroke-opacity="${cur ? 1 : .45}" stroke-width="${cur ? 2.2 : 1}"/>`);
+    o.push(`<text class="bn" x="${p.x + CWc / 2}" y="${p.y + 21}" style="fill:${inc || cur ? 'var(--ink)' : 'var(--muted)'};font-size:${b > 9999 ? 10 : b > 999 ? 12 : 14}px">${b}</text>`);
+  }
+  // Separación visual entre conjuntos
+  if (!DIR() && !TOT()) for (const set of LAY.sets) {
+    const ps = []; for (let j = 0; j < Nw; j++) { const p = posC(set * Nw + j); if (p) ps.push(p); }
+    if (ps.length) { const x0 = Math.min(...ps.map(p => p.x)) - 2, y0 = Math.min(...ps.map(p => p.y)) - 2, x1 = Math.max(...ps.map(p => p.x)) + CWc + 2, y1 = Math.max(...ps.map(p => p.y)) + CHc + 2; o.push(`<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="5" fill="none" stroke="var(--lin)" stroke-opacity="${ev && set === ev.set ? .9 : .25}" stroke-width="${ev && set === ev.set ? 1.6 : 1}"/>`); }
+  }
+  for (const [sl, p] of LAY.sl) {
+    const b = s.slot[sl], cur = ev && sl === ev.slot, col = cur ? (m ? 'var(--bad)' : 'var(--ok)') : sl === next ? 'var(--war)' : 'var(--line-strong)';
+    const fh = cur && b >= 0 ? CHc * (ev.word + 1) / P.mem.bloque : 0, c = b >= 0 ? colOf(b) : 'var(--sunk)';
+    const low = b < 0 ? '' : Nw === 1 ? `et ${fi(Math.floor(b / g.S))}` : age.has(sl) ? (st.repl === 'lru' ? `LRU ${age.get(sl)}` : `${age.get(sl)}.º`) : '';
+    const ix = DIR() ? sl : TOT() ? sl : `${p.s}·${p.j}`;
+    o.push(`<g id="cl${sl}"><rect x="${p.x}" y="${p.y}" width="${CWc}" height="${CHc}" rx="4" fill="${c}" fill-opacity="${b >= 0 ? .3 : 1}"/>${fh ? `<rect x="${p.x}" y="${p.y + CHc - fh}" width="${CWc}" height="${fh}" rx="${fh > 6 ? 4 : 1}" fill="var(--wrd)" fill-opacity=".45"/>` : ''}<rect x="${p.x}" y="${p.y}" width="${CWc}" height="${CHc}" rx="4" fill="none" stroke="${col}" stroke-width="${cur ? 2.6 : sl === next ? 2 : .8}" ${b < 0 || (sl === next && !cur) ? 'stroke-dasharray="3 2"' : ''}/>
+      <text class="ix" x="${p.x + 2.5}" y="${p.y + 8.5}">${ix}</text>
+      ${b >= 0 ? `<text class="bn" x="${p.x + CWc / 2}" y="${p.y + 21}" style="fill:var(--ink);font-size:${b > 9999 ? 10 : b > 999 ? 12 : 14}px">${b}</text><text class="tg" x="${p.x + CWc / 2}" y="${p.y + 31}" style="${Nw === 1 ? '' : 'fill:var(--muted)'}">${low}</text>` : `<text class="tg" x="${p.x + CWc / 2}" y="${p.y + 22}" style="fill:var(--muted)">V=0</text>`}</g>`);
+  }
+  const CPU = LAY.CPU;
+  if (ev) {
+    const col = m ? 'var(--bad)' : 'var(--ok)', d = blkArc(ev.blk, ev.slot);
+    if (d) o.push(`<path d="${d}" fill="none" stroke="var(--panel)" stroke-width="5" stroke-linecap="round" opacity=".55"/><path id="arw" d="${d}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linecap="round" marker-end="url(#ah${m ? 'b' : 'g'})"/>`);
+    o.push(`<text class="vd" x="${CX0 + 4 * PX - GAP / 2}" y="${CPU.y + CPU.h + 18}" text-anchor="middle" style="fill:${col}">bloque ${fi(ev.blk)} → ${DIR() ? 'línea ' + ev.slot : TOT() ? 'vía ' + ev.slot : `conjunto ${ev.set}, vía ${ev.slot % Nw}`}: ${m ? 'FALLO' : 'ACIERTO'}${m && ev.vic >= 0 ? ` · sale el ${fi(ev.vic)}` : ''}</text>`);
+  }
+  const op = ev ? P.ops[P.opOf[ev.k]] : null;
+  o.push(`<g id="cpu"><rect x="${CPU.x}" y="${CPU.y}" width="${CPU.w}" height="${CPU.h}" rx="6" fill="var(--panel)" stroke="var(--line-strong)" stroke-width="1.2"/><text class="vd" x="${CPU.x + 10}" y="${CPU.y + 21}" style="fill:var(--ink)">CPU</text><text class="cp" x="${CPU.x + 46}" y="${CPU.y + 21}">${ev ? `recibe ${esc(op.arr)}[${fi(P.idx[ev.k])}]` : 'esperando'}</text></g>`);
+  { let yy = CPU.y + CPU.h + 36; LAY.notes.forEach(t => { o.push(wtext(CX0, yy, t, 's', 54)); yy += wrap(t).length * 12.5; }); }
+  $('sc').setAttribute('viewBox', `0 0 ${W} ${LAY.H + 10}`);
+  $('base').innerHTML = o.join('');
+  if (anim === 'lite' && ev && !RED) toCpu(ev, 0, 220);
+  else if (anim && ev && !RED) animate(ev);
+}
+function card(b, x, y, ghost) {
+  const NS = 'http://www.w3.org/2000/svg', g = document.createElementNS(NS, 'g');
+  g.innerHTML = `<rect x="${-CWc / 2}" y="${-CHc / 2}" width="${CWc}" height="${CHc}" rx="4" fill="${colOf(b)}" fill-opacity="${ghost ? .25 : .75}" stroke="${ghost ? 'var(--war)' : 'var(--bad)'}" stroke-width="2" ${ghost ? 'stroke-dasharray="3 2"' : ''}/><text class="bn" x="0" y="5" style="fill:var(--ink);font-size:${b > 999 ? 12 : 14}px">${b}</text>`;
+  g.style.transform = `translate(${x}px,${y}px)`; $('fx').appendChild(g); return g;
+}
+function flashSet(ev) { // se comparan a la vez las etiquetas del conjunto (o de toda la caché)
+  const ps = []; for (let j = 0; j < st.Nw; j++) { const p = posC(ev.set * st.Nw + j); if (p) ps.push(p); }
+  if (!ps.length) return;
+  const NS = 'http://www.w3.org/2000/svg', r = document.createElementNS(NS, 'rect');
+  const x0 = Math.min(...ps.map(p => p.x)) - 3, y0 = Math.min(...ps.map(p => p.y)) - 3, x1 = Math.max(...ps.map(p => p.x)) + CWc + 3, y1 = Math.max(...ps.map(p => p.y)) + CHc + 3;
+  r.setAttribute('x', x0); r.setAttribute('y', y0); r.setAttribute('width', x1 - x0); r.setAttribute('height', y1 - y0); r.setAttribute('rx', 6);
+  r.setAttribute('fill', 'var(--lin)'); r.setAttribute('fill-opacity', '.14'); r.setAttribute('stroke', 'var(--lin)'); r.setAttribute('stroke-width', 2);
+  $('fx').appendChild(r); r.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'ease-out' }).onfinish = () => r.remove();
+}
+function animate(ev) {
+  const m = !ev.hit, arw = $('arw');
+  if (st.Nw > 1) flashSet(ev);
+  if (arw) { const len = arw.getTotalLength(); arw.style.strokeDasharray = len; arw.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: m ? 450 : 300, easing: 'ease-out' }); }
+  const row = $('cl' + ev.slot), t = posC(ev.slot), sp = posM(ev.blk);
+  if (m && row && t && sp) {
+    row.style.opacity = .25;
+    const pts = sample(blkArc(ev.blk, ev.slot));
+    const kf = [[sp.x + CWc / 2, sp.y + CHc / 2], ...pts, [t.x + CWc / 2, t.y + CHc / 2]].map(([x, y]) => ({ transform: `translate(${x}px,${y}px)` }));
+    const g = card(ev.blk, sp.x + CWc / 2, sp.y + CHc / 2, false);
+    g.animate(kf, { duration: 800, delay: 200, easing: 'ease-in-out', fill: 'both' }).onfinish = () => { g.remove(); row.style.opacity = 1; row.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 250 }); };
+    const vp = ev.vic >= 0 ? posM(ev.vic) : null;
+    if (vp) {
+      const v = card(ev.vic, t.x + CWc / 2, t.y + CHc / 2, true), back = sample(arcD(t.x + CWc / 2, t.y, vp.x + CWc / 2, vp.y)), nb = back.length;
+      v.animate(back.map(([x, y], q) => ({ transform: `translate(${x}px,${y}px)`, opacity: 1 - .9 * q / (nb - 1) })), { duration: 750, easing: 'ease-in', fill: 'both' }).onfinish = () => v.remove();
+    }
+  } else if (t) {
+    const NS = 'http://www.w3.org/2000/svg', r = document.createElementNS(NS, 'rect');
+    r.setAttribute('x', t.x); r.setAttribute('y', t.y); r.setAttribute('width', CWc); r.setAttribute('height', CHc); r.setAttribute('rx', 4);
+    r.setAttribute('fill', 'none'); r.setAttribute('stroke', 'var(--ok)'); r.setAttribute('stroke-width', 3);
+    r.style.transformBox = 'fill-box'; r.style.transformOrigin = 'center'; $('fx').appendChild(r);
+    r.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.4)', opacity: 0 }], { duration: 260, easing: 'ease-out' }).onfinish = () => r.remove();
+  }
+  toCpu(ev, m ? 1000 : 0, m ? 380 : 200);
+}
+/* El dato sale de la caché y sube a la CPU */
+function toCpu(ev, delay, dur) {
+  const t = posC(ev.slot); if (!t) return;
+  const NS = 'http://www.w3.org/2000/svg', g = document.createElementNS(NS, 'g'), CPU = LAY.CPU;
+  g.innerHTML = `<rect x="-13" y="-7" width="26" height="14" rx="7" fill="var(--wrd)"/><text x="0" y="3.6" text-anchor="middle" style="font:700 9px var(--f-mono);fill:#fff">${ev.word}</text>`;
+  $('fx').appendChild(g);
+  const x0 = t.x + CWc / 2, y0 = t.y + CHc / 2, x1 = CPU.x + 150, y1 = CPU.y + CPU.h / 2;
+  const pts = sample(`M${x0} ${y0}C${x0 + (x1 - x0) * .15} ${y1 - 10} ${x1 - (x1 - x0) * .3} ${CPU.y - 30} ${x1} ${y1}`, 20), np = pts.length;
+  g.animate(pts.map(([x, y], q) => ({ transform: `translate(${x}px,${y}px)`, opacity: q === np - 1 ? 0 : 1 })), { duration: dur, delay, easing: 'ease-in', fill: 'both' }).onfinish = () => { g.remove(); const c = $('cpu'); if (c) c.animate([{ opacity: .5 }, { opacity: 1 }], { duration: 160 }); };
+}
+
+/* ===== Pantalla y reproducción ===== */
+function renderHead() {
+  const P = st.P, f = R().PREF[P.N], g = geomNow(), nm = DIR() ? 'directa' : TOT() ? 'totalmente asociativa' : `${st.Nw} vías`;
+  $('hstat').innerHTML = `<div class="lab">Programa entero · ${nm}${DIR() ? '' : ' · ' + (st.repl === 'lru' ? 'LRU' : st.repl === 'fifo' ? 'FIFO' : 'aleatorio')}</div><div class="big">${fi(P.N)}<small>lecturas</small></div><div class="big bad">${fi(f)}<small>fallos</small></div><div class="big ${f / P.N > .5 ? 'bad' : 'ok'}">${pc(f, P.N)}<small>tasa de fallos</small></div>`;
+  $('cT').textContent = DIR() ? `Caché directa de ${fi(P.nB)} líneas` : TOT() ? `Caché totalmente asociativa de ${fi(P.nB)} vías` : `Caché de ${fi(g.S)} conjuntos de ${st.Nw} vías`;
+  $('cF').textContent = `Dirección de ${g.ab} bits = etiqueta ${g.tb}${g.sb ? ` · ${DIR() ? 'línea' : 'conjunto'} ${g.sb}` : ''} · palabra ${g.wb}`;
+}
+function render(anim) {
+  renderHead(); renderCode(anim === true); renderAddr(); renderScene(anim);
+  const N = st.P.N;
+  $('scrub').value = st.d; ['step', 'miss'].forEach(id => $(id).disabled = st.d >= N);
+  $('play').classList.toggle('pause', st.playing);
+  $('play').innerHTML = st.playing ? '<svg viewBox="0 0 16 16"><path d="M3 2h4v12H3zM9 2h4v12H9z"/></svg>Pausa' : '<svg viewBox="0 0 16 16"><path d="M4 2v12l10-6z"/></svg>Reproducir';
+  $('spd').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === st.spd)));
+  $('repl').querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.v === st.repl)); b.disabled = DIR(); });
+  $('ways').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === st.Nw)));
+}
+function reconfig(keepD) {
+  const d = keepD ? st.d : 0; st.sim = null; st.d = 0; LAY = layout(); setD(d); renderCmp(); render(false);
+}
+let timer = null;
+function stop() { st.playing = false; clearTimeout(timer); }
+function play() {
+  const N = st.P.N;
+  if (st.d >= N) setD(0);
+  st.playing = true;
+  const fastStep = Math.max(1, Math.round(N / 400));
+  const tick = () => {
+    if (!st.playing) return;
+    if (st.d >= N) { stop(); render(false); return; }
+    if (st.spd === 'fast') { setD(Math.min(N, st.d + fastStep)); render(false); timer = setTimeout(tick, 16); return; }
+    setD(st.d + 1);
+    const m = !st.ev.hit, MISS = R().MISS;
+    if (st.spd === 'slow') { render(true); timer = setTimeout(tick, m ? 1500 : 120); }
+    else { if (!m && st.d < N && !MISS[st.d]) setD(st.d + 1); render(m ? true : 'lite'); timer = setTimeout(tick, m ? 1500 : 5); }
+  };
+  render(false); tick();
+}
+function loadEx(i, fromHash) {
+  stop();
+  const all = ALL(); i = Math.max(0, Math.min(all.length - 1, i));
+  const E = all[i].E;
+  try { st.P = build(E); } catch (e) { $('say').innerHTML = `<b class="bad">La ficha «${esc(E.titulo)}» tiene un error:</b> ${esc(e.message)}`; return false; }
+  st.ex = i; const opts = wayOpts(st.P.nB), c = E.cache === 'total' ? st.P.nB : +E.cache || 1;
+  st.Nw = opts.includes(c) ? c : 1; st.repl = 'lru';
+  renderEx(); reconfig(false);
+  if (!fromHash && E.id) { try { history.replaceState(null, '', '#' + encodeURIComponent(E.id)); } catch (e) { } }
+  return true;
+}
+
+/* ===== Eventos ===== */
+$('exbar').addEventListener('click', e => {
+  const b = e.target.closest('.stp'); if (b) loadEx(+b.dataset.i);
+});
+$('ways').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; stop(); st.Nw = +b.dataset.v; reconfig(true); });
+$('repl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; stop(); st.repl = b.dataset.v; reconfig(true); });
+$('cmp').addEventListener('click', e => { const tr = e.target.closest('tr[data-w]'); if (!tr) return; stop(); st.Nw = +tr.dataset.w; reconfig(true); });
+$('step').addEventListener('click', () => { stop(); if (st.d < st.P.N) { setD(st.d + 1); render(true); } });
+$('miss').addEventListener('click', () => { stop(); const M = R().MISS, N = st.P.N; let k = st.d; while (k < N && !M[k]) k++; setD(Math.min(N, k + 1)); render(true); });
+$('reset').addEventListener('click', () => { stop(); setD(0); render(false); });
+$('play').addEventListener('click', () => { if (st.playing) { stop(); render(false); } else play(); });
+$('spd').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const was = st.playing; stop(); st.spd = b.dataset.v; render(false); if (was) play(); });
+$('scrub').addEventListener('input', e => { stop(); setD(+e.target.value); render(false); });
+document.addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); $('step').click(); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); stop(); setD(st.d - 1); render(false); }
+  else if (e.key === 'ArrowDown' || e.key === 'f' || e.key === 'F') { e.preventDefault(); $('miss').click(); }
+  else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('play').click(); }
+});
+const fromH = () => { const id = decodeURIComponent(location.hash.slice(1)); const i = ALL().findIndex(x => x.E.id === id); return i; };
+window.addEventListener('hashchange', () => { const i = fromH(); if (i >= 0 && i !== st.ex) loadEx(i, true); });
+const h0 = fromH(); loadEx(h0 >= 0 ? h0 : 0, true);
+}
+</script>
+<script data-goatcounter="https://juanjoual.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>

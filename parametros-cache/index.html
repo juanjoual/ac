@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Los parámetros de la caché</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap">
+<style>
+/* Misma familia visual que «Políticas de ubicación de los bloques», «Simulador de caché» y «El tamaño del bloque» */
+:root{
+  --paper:#f2f4f8; --panel:#ffffff; --sunk:#f7f8fb; --ink:#152033; --muted:#566377; --line:#d6dce5; --line-strong:#9aa6b8;
+  --accent:#2148c9; --accent-ink:#ffffff;
+  --ok:#0a8273; --bad:#c0392b; --war:#b47600;
+  --r0:#2563c4; --r1:#cf5f1c; --r2:#2c8a4d; --r3:#c02f80; --r4:#6a4bd0; --r5:#a67a0e;
+  --cD:#cf5f1c; --cC:#2563c4; --cA:#7a3fc0; --cM:#5b6b82;
+  --f-display:"Barlow Condensed","Arial Narrow",sans-serif;
+  --f-body:"Source Sans 3","Segoe UI",system-ui,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme=light]){
+  --paper:#0e131b; --panel:#151c27; --sunk:#111821; --ink:#e2e8f1; --muted:#95a2b6; --line:#273244; --line-strong:#56637a;
+  --accent:#7d9fff; --accent-ink:#0b1224; --ok:#35c4b2; --bad:#ff6e62; --war:#f0b42a;
+  --r0:#6aa2ec; --r1:#f2935c; --r2:#5fc187; --r3:#ea72b8; --r4:#a38bf2; --r5:#e2b24b;
+  --cD:#f2935c; --cC:#6aa2ec; --cA:#b590ff; --cM:#9aa9be; color-scheme:dark;
+}}
+:root[data-theme=dark]{
+  --paper:#0e131b; --panel:#151c27; --sunk:#111821; --ink:#e2e8f1; --muted:#95a2b6; --line:#273244; --line-strong:#56637a;
+  --accent:#7d9fff; --accent-ink:#0b1224; --ok:#35c4b2; --bad:#ff6e62; --war:#f0b42a;
+  --r0:#6aa2ec; --r1:#f2935c; --r2:#5fc187; --r3:#ea72b8; --r4:#a38bf2; --r5:#e2b24b;
+  --cD:#f2935c; --cC:#6aa2ec; --cA:#b590ff; --cM:#9aa9be; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--f-body);-webkit-font-smoothing:antialiased;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);overflow-x:clip}
+.wrap{max-width:1380px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0}
+h2{font-size:26px;font-weight:700;letter-spacing:.01em;line-height:1.1}
+h3{font-size:19px;font-weight:700;letter-spacing:.01em}
+p{margin:0}
+code,.mono{font-family:var(--f-mono);font-size:.88em;font-variant-ligatures:none}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+sup{font-size:.7em;line-height:0}
+
+.top{border-bottom:1px solid var(--line);background:var(--panel)}
+.top .wrap{padding-block:24px 18px;display:flex;flex-wrap:wrap;gap:18px 40px;align-items:flex-end;justify-content:space-between}
+.top .intro{min-width:0;flex:1 1 560px}
+.eyebrow{font:600 12.5px var(--f-display);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:clamp(32px,4.4vw,50px);line-height:1;font-weight:700;margin-top:6px}
+.lede{margin-top:10px;max-width:80ch;color:var(--muted)}
+.lede b{color:var(--ink)}
+.hstat{display:flex;align-items:flex-end;gap:22px;flex-wrap:wrap}
+.hstat .lab{width:100%;font:600 12.5px var(--f-display);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.hstat .big{font:700 40px/1 var(--f-display);font-variant-numeric:tabular-nums;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--c)}
+.hstat .big small{font:600 11.5px var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+
+main.wrap{padding-block:16px 48px;display:flex;flex-direction:column;gap:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;min-width:0}
+.head{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end;justify-content:space-between;margin-bottom:12px}
+.head .ti{min-width:0;flex:1 1 380px}
+.head .k{font:600 12.5px var(--f-display);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.head .fig{font-size:14px;color:var(--muted);margin-top:3px;max-width:90ch}
+.btn{border:1px solid var(--line-strong);background:var(--panel);border-radius:5px;padding:6px 12px;font-weight:600;font-size:13.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-height:34px}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.08);color:var(--accent-ink)}
+.btn:disabled{opacity:.4;cursor:default;pointer-events:none}
+.btn svg{width:14px;height:14px;fill:currentColor}
+.seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:5px;overflow:hidden;background:var(--sunk);flex-wrap:wrap}
+.seg button{border:0;background:none;padding:6px 12px;font-weight:600;font-size:13.5px;cursor:pointer;border-right:1px solid var(--line);min-height:34px}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.fld{display:flex;flex-direction:column;gap:3px}
+.fld>.seg{align-self:flex-start}
+.fld>span{font:600 12px var(--f-display);letter-spacing:.11em;text-transform:uppercase;color:var(--muted)}
+select,input.txt{border:1px solid var(--line-strong);border-radius:5px;background:var(--panel);padding:6px 8px;font-weight:600;font-size:15px;max-width:100%;min-height:34px}
+input.txt{font-family:var(--f-mono);font-variant-ligatures:none}
+.ctl{display:flex;gap:12px 20px;flex-wrap:wrap;align-items:flex-end}
+.lh{font:600 12px var(--f-display);letter-spacing:.11em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.foot{color:var(--muted);font-size:13px;padding-top:4px}
+.dw{overflow-x:auto;border:1px solid var(--line);border-radius:5px;background:var(--sunk);overscroll-behavior-x:contain;padding:12px}
+.err{padding:10px 12px;border-radius:5px;border:1px solid var(--bad);color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--panel));font-weight:600}
+.q{font-size:15.5px;line-height:1.5;padding:10px 12px;border-left:4px solid var(--accent);background:var(--sunk);border-radius:0 5px 5px 0}
+.q .src{display:block;font:600 12px var(--f-display);letter-spacing:.11em;text-transform:uppercase;color:var(--accent);margin-bottom:4px}
+.casebar{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:12px 16px;align-items:start;margin-bottom:14px}
+@media (max-width:800px){.casebar{grid-template-columns:minmax(0,1fr)}}
+
+/* Calculadora */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px}
+.card{border:1px solid var(--line);border-top:4px solid var(--cc);border-radius:6px;background:var(--sunk);padding:10px 12px 12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card h3{color:var(--cc)}
+.card h3 small{font:500 13px var(--f-body);color:var(--muted);margin-left:6px}
+.lf{display:flex;flex-direction:column;gap:3px}
+.lf>span{display:flex;justify-content:space-between;gap:8px;font:600 12px var(--f-display);letter-spacing:.11em;text-transform:uppercase;color:var(--muted)}
+.lf>span em{font-style:normal;letter-spacing:.06em;font-size:11px;padding:0 6px;border-radius:3px;border:1px solid var(--line-strong)}
+.lf.anc>span em{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.lfi{display:flex;gap:6px;align-items:center}
+.lfi input{flex:0 1 auto;width:6.5ch;min-width:0;font:600 17px var(--f-mono);padding:5px 8px;border:1px solid var(--line-strong);border-radius:5px;background:var(--panel);min-height:36px}
+.lf.anc .lfi input{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.lf.bad .lfi input{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad)}
+.lfi select{flex:none;width:auto;min-width:6.5ch;min-height:36px;padding:5px 4px}
+.lfi .u{flex:none;font-weight:600;color:var(--muted);width:7ch}
+.lfi .p2{flex:1 0 auto;text-align:right;font:700 40px/1 var(--f-display);color:var(--cc);font-variant-numeric:tabular-nums;white-space:nowrap;padding-top:4px}
+.lfi .p2 sup{font-size:.56em;vertical-align:.62em;line-height:0;margin-left:1px;letter-spacing:-.01em}
+.lfi .p2 .eq{font-size:.6em;color:var(--muted);margin-right:5px;font-weight:600;vertical-align:.18em}
+.lf.bad .lfi .p2{visibility:hidden}
+.lf small{font:600 13px var(--f-body);color:var(--muted)}
+.lf small:empty{display:none}
+.fl{display:flex;flex-direction:column;gap:12px}
+.lf.bad small{color:var(--bad);font-family:var(--f-body)}
+.deriv{margin-top:14px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
+@media (max-width:900px){.deriv{grid-template-columns:minmax(0,1fr)}}
+.board sup{font-size:.85em;font-weight:700;color:var(--ink)}
+.board{font:14px/1.9 var(--f-mono);font-variant-ligatures:none;padding:10px 14px;border-radius:5px;background:var(--sunk);border:1px solid var(--line);overflow-x:auto}
+.board div{white-space:nowrap}
+.board b{color:var(--accent)}
+.board .c{color:var(--muted)}
+
+/* Tabla de bits */
+.bt{--cw:22px;display:flex;flex-direction:column;gap:10px;min-width:max-content}
+.br{display:grid;grid-template-columns:250px max-content;gap:14px;align-items:start}
+.bt.cmp .br{grid-template-columns:150px max-content;gap:10px}
+.bt.cmp .bn .nm{font-size:16px}
+.bn .nm{font:700 18px/1.1 var(--f-display);color:var(--cc)}
+.bn .fx{font-size:13px;color:var(--muted);line-height:1.35;margin-top:2px;white-space:normal}
+.bn .fx b{color:var(--ink)}
+.bb{display:flex}
+.sg{display:flex;flex-direction:column;width:calc(var(--n) * var(--cw));flex:none;background:color-mix(in srgb,var(--c) 13%,var(--panel));border-top:3px solid var(--c);box-shadow:inset 2px 0 0 var(--sunk);border-radius:2px}
+.sg:first-child{box-shadow:none}
+.sg .bits{display:flex}
+.sg .bits i{width:var(--cw);text-align:center;font:600 calc(var(--cw) * .66)/1.9 var(--f-mono);font-style:normal;color:var(--c)}
+.sg .sl{font:600 12px/1.2 var(--f-body);color:var(--ink);text-align:center;padding:1px 2px 0;overflow-wrap:anywhere}
+.sg .sv{font:700 14.5px/1.3 var(--f-display);text-align:center;color:var(--c);padding-bottom:3px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.br.ruler .bb i{width:var(--cw);text-align:center;font:600 10px var(--f-mono);font-style:normal;color:var(--muted)}
+.br.off .bb{font-size:14px;color:var(--muted);align-self:center}
+.br.cur .bn .nm{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
+.sumline{font-size:14px;color:var(--muted);margin:10px 0 0}
+.sumline b{color:var(--ink)}
+.ops{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr));gap:8px}
+.op{padding:8px 10px;font-size:13px!important;border-radius:5px;border:1px solid var(--line);border-left:4px solid var(--cc);background:var(--sunk);font:13.5px/1.6 var(--f-mono);font-variant-ligatures:none}
+.op .h{font:700 15px var(--f-display);color:var(--cc);margin-bottom:2px}
+.op .r{display:block;padding-left:1.1em;color:var(--muted)}
+.op .r b{color:var(--ink);white-space:nowrap}
+.op .r.v{color:var(--accent)}
+.op .r.v b{color:var(--accent)}
+.op .w{font-family:var(--f-body);font-size:14px;color:var(--ink);margin-top:2px}
+
+
+.tw{overflow-x:auto}
+.tb{border-collapse:collapse;width:100%;font-size:14px}
+.tb th,.tb td{border-bottom:1px solid var(--line);padding:7px 9px;text-align:right;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap}
+.tb th:first-child,.tb td:first-child{text-align:left}
+.tb thead th{font:600 12px var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.tb td small{display:block;color:var(--muted);font-size:12px}
+.tb td.l{text-align:left;white-space:normal;min-width:220px}
+.tb .f{font-family:var(--f-mono);font-size:13.5px}
+.chk{display:inline-flex;gap:8px;align-items:center;font-size:14px;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--accent)}
+
+.acc{margin-top:14px;border:1px solid var(--line);border-radius:6px;background:var(--sunk)}
+.acc>summary{cursor:pointer;padding:10px 14px;font:700 18px var(--f-display);list-style-position:inside}
+.acc>summary::marker{color:var(--accent)}
+.acc[open]>summary{border-bottom:1px solid var(--line)}
+.acc>.board{border:0;border-radius:0 0 6px 6px}
+.acc>#ops{padding:0 12px 12px}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="intro">
+      <div class="eyebrow">Tema 4 · Memoria · Caracterización de la caché · Harris &amp; Harris, sección 8.3</div>
+      <h1>Los parámetros de la caché</h1>
+      <p class="lede">Con el tamaño de la memoria principal, el de la caché y el del bloque sale todo lo demás: <b>cuántos bloques hay, cuántos bits tiene la dirección y cómo se parte</b> en cada tipo de caché.</p>
+    </div>
+    <div class="hstat" id="hstat" aria-label="Resumen del caso actual"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="panel">
+    <div class="head"><div class="ti"><div class="k">1 · Los datos</div><h2>Del enunciado a potencias de 2</h2>
+      <div class="fig">Escribe en cualquier casilla y se recalculan las demás. La que escribes queda como <b>dato</b>: si cambias la palabra o el bloque, se mantiene.</div></div></div>
+    <div class="casebar" id="casebar">
+      <label class="fld"><span>Caso</span><select id="pre"></select></label>
+      <div class="q" id="enun"></div>
+    </div>
+      <div class="cards" id="calc">
+        <div class="card" style="--cc:var(--cM)">
+          <h3>La palabra</h3>
+          <div class="fld"><span>Tamaño de palabra</span><div class="seg" id="wsz" role="group" aria-label="Tamaño de palabra"></div></div>
+          <div class="fld"><span>Las direcciones son</span><div class="seg" id="amode" role="group" aria-label="Tipo de dirección">
+            <button type="button" data-v="w">De palabra (transparencias)</button><button type="button" data-v="b">De byte (libro)</button></div></div>
+          <p class="foot" id="wnote"></p>
+        </div>
+        <div class="card" style="--cc:var(--r4)"><h3>Memoria principal</h3><div id="f-mp" class="fl"></div></div>
+        <div class="card" style="--cc:var(--cC)"><h3>Memoria caché</h3><div id="f-c" class="fl"></div></div>
+        <div class="card" style="--cc:var(--r2)"><h3>El bloque</h3><div id="f-b" class="fl"></div></div>
+      </div>
+    <details class="acc"><summary>Las cuentas</summary><div class="board" id="board"></div></details>
+  </section>
+
+  <section class="panel">
+    <div class="head"><div class="ti"><div class="k">2 · La dirección</div><h2>Cómo se parte en cada tipo de caché</h2>
+      <div class="fig"><b>palabra</b> = dirección mod b · <b>bloque</b> = dirección div b · <b>línea o conjunto</b> = bloque mod S · <b>etiqueta</b> = bloque div S, con S = B / N conjuntos</div></div></div>
+    <div class="ctl" style="margin-bottom:12px">
+      <div class="fld"><span>Dirección (en decimal)</span>
+        <div class="lfi" style="flex-wrap:wrap"><input class="txt" id="addr" inputmode="numeric" spellcheck="false" aria-label="Dirección" style="width:16ch;font-size:17px"><button class="btn" id="aRnd" type="button">Otra al azar</button><button class="btn" id="aCase" type="button">La del enunciado</button></div></div>
+      <label class="fld"><span>Otra asociatividad</span><select id="extra"></select></label>
+      <label class="chk"><input type="checkbox" id="ruler" checked>Numerar los bits</label>
+    </div>
+    <div id="addrInfo" class="sumline" style="margin:0 0 10px"></div>
+    <div class="dw"><div id="bits"></div></div>
+    <details class="acc"><summary>Las cuentas de cada campo, con mod y div</summary><div id="ops"></div></details>
+  </section>
+
+  <p class="foot">Diapositivas 16–47 y 82–86 del Tema 4 y sección 8.3 de <i>Digital Design and Computer Architecture, ARM Edition</i> (Harris &amp; Harris). Comprobado con las diapositivas 19, 28, 32, 37, 38, 43 y 47 (ejercicio 3), el ejemplo II y las figuras 8.5 y 8.13 y los ejercicios 8.11 y 8.13 del libro.</p>
+</main>
+
+<script>
+{
+/* ===== Utilidades ===== */
+const $ = id => document.getElementById(id);
+const fi = x => Math.round(x).toLocaleString('es-ES');
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const pw = n => `2<sup>${n}</sup>`;
+const plural = (n, s, p) => n === 1 ? s : p;
+const COL = { blk: 'var(--r4)', tag: 'var(--r3)', set: 'var(--r0)', word: 'var(--r2)', byte: 'var(--r5)' };
+const UN = { pal: ['pal', 'Kpal', 'Mpal', 'Gpal', 'Tpal'], byte: ['B', 'KB', 'MB', 'GB', 'TB'], blq: ['', 'K', 'M', 'G', 'T'] };
+const WN = ['8 bits', '16 bits', '32 bits', '64 bits'];
+function split(L, kind) { const i = Math.max(0, Math.min(UN[kind].length - 1, Math.floor(L / 10))); return { n: 2 ** (L - 10 * i), i, u: UN[kind][i] }; }
+function fmtL(L, kind) {
+  if (L < 0) return '—';
+  const s = split(L, kind);
+  if (kind === 'blq') return `${fi(s.n)}${s.u ? ' ' + s.u : ''} ${s.n === 1 && !s.u ? 'bloque' : 'bloques'}`;
+  if (kind === 'pal' && s.i === 0) return `${fi(s.n)} ${plural(s.n, 'palabra', 'palabras')}`;
+  if (kind === 'byte' && s.i === 0) return `${fi(s.n)} ${plural(s.n, 'byte', 'bytes')}`;
+  return `${fi(s.n)} ${s.u}`;
+}
+const fmtC = L => { const s = split(L, 'blq'); return `${fi(s.n)}${s.u ? ' ' + s.u : ''}`; };
+function parseNum(s) {
+  s = String(s).trim().replace(/\s+/g, '').replace(/\./g, '').replace(/,/g, '');
+  let m = s.match(/^2\^(\d+)$/); if (m) return 2 ** +m[1];
+  m = s.match(/^(\d+)([kmgt]?)$/i); if (!m) return NaN;
+  return +m[1] * 1024 ** ' kmgt'.indexOf((m[2] || ' ').toLowerCase());
+}
+const lgInt = x => { if (!(x >= 1)) return null; const l = Math.log2(x); return Number.isInteger(l) ? l : null; };
+const bin = (x, n) => n > 0 ? Math.floor(x).toString(2).padStart(n, '0') : '';
+
+/* ===== Núcleo: de los datos a la geometría ===== */
+/* Todo en log2. o = { a: unidad del dato ('pal' | 'byte' | 'blq' | 'bits'), v: log2 del valor } */
+function derive(st) {
+  const wB = st.wB, mode = st.mode;
+  const bw = st.b.a === 'pal' ? st.b.v : st.b.v - wB;
+  const toW = o => o.a === 'pal' ? o.v : o.a === 'byte' ? o.v - wB : o.a === 'blq' ? o.v + bw : (mode === 'w' ? o.v : o.v - wB);
+  const mw = toW(st.mp), cw = toW(st.c), bo = mode === 'b' ? wB : 0;
+  const G = { wB, mode, bw, mw, cw, bo, ab: mw + bo, wb: bw, blk: mw - bw, Bl: cw - bw, err: [] };
+  if (bw < 0) G.err.push(`El bloque (${2 ** (bw + wB)} ${plural(2 ** (bw + wB), 'byte', 'bytes')}) es más pequeño que una palabra de ${2 ** wB} bytes.`);
+  else if (cw < bw) G.err.push('La caché es más pequeña que un bloque.');
+  if (mw < 1) G.err.push('La memoria principal tiene que tener al menos 2 palabras.');
+  else if (cw >= mw) G.err.push('La caché tiene que ser más pequeña que la memoria principal.');
+  if (G.ab > 48) G.err.push('Demasiado grande: esta demo llega a direcciones de 48 bits.');
+  G.ok = !G.err.length;
+  return G;
+}
+/* Formato para N vías (N = 2^n). Devuelve null si no cabe */
+function geomN(G, n) {
+  if (n > G.Bl) return null;
+  const sl = G.Bl - n;
+  return { n, N: 2 ** n, sl, S: 2 ** sl, tb: G.blk - sl };
+}
+function decode(G, a) {
+  const w = Math.floor(a / 2 ** G.bo), byte = a % 2 ** G.bo, blk = Math.floor(w / 2 ** G.wb), word = w % 2 ** G.wb;
+  return { a, w, byte, blk, word };
+}
+/* Filas: memoria principal, directa, 2 y 4 vías (diap. 45: «grados más comunes 1, 2 y 4»), otra, totalmente asociativa */
+function rowsOf(G, extra, only) {
+  const R = [{ k: 'MP', nm: 'Memoria principal', cc: COL.blk }];
+  const ns = only ? [only] : [0, 1, 2].concat(extra && extra > 2 ? [extra] : []).map(n => ({ n }));
+  for (const o of ns) {
+    if (o.n === 'A') continue;
+    R.push({ k: o.n === 0 ? 'D' : 'C', n: o.n, nm: o.n === 0 ? 'Correspondencia directa' : `Por conjuntos · ${2 ** o.n} vías`, cc: o.n === 0 ? 'var(--cD)' : 'var(--cC)' });
+  }
+  if (!only || only.n === 'A') R.push({ k: 'A', n: G.Bl, nm: 'Totalmente asociativa', cc: 'var(--cA)' });
+  return R;
+}
+function fieldsOf(G, row) {
+  if (row.k === 'MP') return [[G.blk, 'bloque de MP', 'blk', COL.blk], [G.wb, 'palabra', 'word', COL.word], [G.bo, 'byte', 'byte', COL.byte]].filter(f => f[0] > 0);
+  const g = geomN(G, row.n); if (!g) return null;
+  return [[g.tb, 'etiqueta', 'tag', COL.tag], [g.sl, row.k === 'D' ? 'línea' : 'conjunto', 'set', COL.set], [G.wb, 'palabra', 'word', COL.word], [G.bo, 'byte', 'byte', COL.byte]].filter(f => f[0] > 0);
+}
+const SHORT = { 'bloque de MP': 'bloque', etiqueta: 'etiq.', 'línea': 'lín.', conjunto: 'conj.', palabra: 'pal.', byte: 'B' };
+function fieldVal(G, row, d, key) {
+  if (key === 'blk') return d.blk; if (key === 'word') return d.word; if (key === 'byte') return d.byte;
+  const g = geomN(G, row.n); return key === 'set' ? d.blk % g.S : Math.floor(d.blk / g.S);
+}
+function rowFacts(G, row, d) {
+  if (row.k === 'MP') return d ? `bloque <b>${fi(d.blk)}</b>, palabra <b>${d.word}</b>${G.bo ? `, byte <b>${d.byte}</b>` : ''}` : `${fmtL(G.blk, 'blq')} de ${fmtL(G.wb, 'pal')}`;
+  const g = geomN(G, row.n), B = 2 ** G.Bl;
+  if (!g) return `No se puede: la caché solo tiene ${fmtL(G.Bl, 'blq')}.`;
+  const rivals = `compiten ${fmtC(g.tb)} bloques de MP por ${row.k === 'D' ? 'cada línea' : 'cada conjunto'}`;
+  if (row.k === 'D') return d ? `→ <b>línea ${fi(d.blk % g.S)}</b>, etiqueta ${fi(Math.floor(d.blk / g.S))}` : `B = ${fmtC(G.Bl)} líneas · 1 comparador · ${rivals}`;
+  if (row.k === 'A') return d ? `→ <b>cualquiera de los ${fmtC(G.Bl)} bloques</b>, etiqueta ${fi(d.blk)}` : `1 conjunto de ${fmtC(G.Bl)} vías · ${fmtC(G.Bl)} comparadores · sin campo de conjunto`;
+  if (g.S === 1) return d ? `→ cualquiera de sus ${g.N} vías (es la totalmente asociativa)` : `S = ${fi(B)} / ${g.N} = 1: <b>es la totalmente asociativa</b>`;
+  return d ? `→ <b>conjunto ${fi(d.blk % g.S)}</b>, cualquiera de sus ${g.N} vías` : `S = ${fmtC(G.Bl)} / ${g.N} = ${fmtC(g.sl)} conjuntos · ${g.N} comparadores · ${rivals}`;
+}
+/* La tabla de bits: las mismas columnas en todas las filas para que se vea dónde corta cada una */
+function bitsHTML(G, rows, a, opt = {}) {
+  const cw = Math.max(13, Math.min(26, Math.floor((opt.width || 760) / G.ab)));
+  const s = a === null || a === undefined ? null : bin(a, G.ab), d = s ? decode(G, a) : null;
+  let h = `<div class="bt${opt.compact ? ' cmp' : ''}" style="--cw:${cw}px">`;
+  if (opt.ruler !== false) {
+    const step = cw >= 18 ? 1 : cw >= 15 ? 2 : 4;
+    h += `<div class="br ruler"><div class="bn"><div class="fx">bit</div></div><div class="bb">${Array.from({ length: G.ab }, (_, i) => { const b = G.ab - 1 - i; return `<i>${b % step === 0 ? b : ''}</i>`; }).join('')}</div></div>`;
+  }
+  for (const row of rows) {
+    const F = fieldsOf(G, row), cur = opt.cur && opt.cur === row.k;
+    h += `<div class="br${F ? '' : ' off'}${cur ? ' cur' : ''}" style="--cc:${row.cc}"><div class="bn"><div class="nm">${row.nm}</div><div class="fx">${rowFacts(G, row, d)}</div></div>`;
+    if (!F) { h += `<div class="bb">—</div></div>`; continue; }
+    let pos = 0, segs = '';
+    for (const [n, lab, key, col] of F) {
+      const bits = s ? s.slice(pos, pos + n).split('') : Array(n).fill('·');
+      const full = `${lab} · ${n}`, label = n * cw >= full.length * 6.4 + 6 ? full : n * cw >= (SHORT[lab].length + 3) * 6.4 ? `${SHORT[lab]} ${n}` : `${n}`;
+      const v = d ? fi(fieldVal(G, row, d, key)) : '';
+      segs += `<span class="sg" style="--c:${col};--n:${n}" title="${lab}: ${n} bits"><span class="bits">${bits.map(b => `<i>${b}</i>`).join('')}</span><span class="sl">${label}</span>${d ? `<span class="sv">${v}</span>` : ''}</span>`;
+      pos += n;
+    }
+    h += `<div class="bb">${segs}</div></div>`;
+  }
+  return h + '</div>';
+}
+/* Las cuentas del paso 1 (también para la práctica) */
+function boardLines(G, anchors) {
+  const tag = k => anchors && anchors[k] ? ' <span class="c">← dato</span>' : '';
+  const wb = 2 ** G.wB, L = [];
+  L.push(`MP     = ${fmtL(G.mw, 'pal')} = ${pw(G.mw)} palabras${G.wB ? ` = ${fmtL(G.mw + G.wB, 'byte')} = ${pw(G.mw + G.wB)} bytes` : ' (palabra = byte)'}${tag('mp')}`);
+  L.push(`Caché  = ${fmtL(G.cw, 'pal')} = ${pw(G.cw)} palabras${G.wB ? ` = ${fmtL(G.cw + G.wB, 'byte')}` : ''}${tag('c')}`);
+  L.push(`Bloque = ${fmtL(G.bw, 'pal')} = ${pw(G.bw)} palabras${G.wB ? ` = ${fi(2 ** (G.bw + G.wB))} bytes` : ''}${tag('b')}`);
+  L.push(`<span class="c">Palabra de ${WN[G.wB]} = ${wb} ${plural(wb, 'byte', 'bytes')} = ${pw(G.wB)}</span>`);
+  L.push(G.mode === 'w' ? `Direcciones de palabra: ${pw(G.mw)} direcciones → <b>${G.ab} bits</b>` : `Direcciones de byte: ${pw(G.mw + G.wB)} direcciones → <b>${G.ab} bits</b>${G.bo ? ` (${G.bo} de byte)` : ''}`);
+  L.push(`Bloques de MP      = ${pw(G.mw)} / ${pw(G.bw)} = ${pw(G.blk)} = <b>${fmtL(G.blk, 'blq')}</b> <span class="c">(0 … ${fi(2 ** G.blk - 1)})</span>`);
+  L.push(`Bloques de caché B = ${pw(G.cw)} / ${pw(G.bw)} = ${pw(G.Bl)} = <b>${fmtL(G.Bl, 'blq')}</b> <span class="c">(0 … ${fi(2 ** G.Bl - 1)})</span>`);
+  L.push(`Palabra dentro del bloque = ${G.bo ? 'dir. de palabra' : 'dirección'} mod ${fi(2 ** G.bw)} → 0 … ${fi(2 ** G.bw - 1)} → <b>${G.wb} ${plural(G.wb, 'bit', 'bits')}</b>`);
+  L.push(`Bloques de MP por bloque de caché = ${pw(G.blk)} / ${pw(G.Bl)} = ${pw(G.blk - G.Bl)} = ${fi(2 ** (G.blk - G.Bl))}`);
+  return L.map(x => `<div>${x}</div>`).join('');
+}
+
+/* ===== Casos de las transparencias y del libro ===== */
+const PRE = [
+  { t: 'Diap. 17 · en bytes', q: 'Memoria principal de 4 MB, memoria caché de 4 KB, bloques de 8 bytes y palabras de 1 byte. ¿Cuántos bloques hay en MP y en MC?', mode: 'w', wB: 0, mp: ['byte', 22], c: ['byte', 12], b: ['byte', 3], addr: 10 },
+  { t: 'Diap. 28 · 4 Mpal, 4 Kpal, bloques de 8', q: 'MP = 4 Mpal, caché = 4 Kpal y bloques de 8 palabras. Es el ejemplo de la diapositiva 17 contado en palabras: no dicen el tamaño de palabra, y con direcciones de palabra no cambia ningún bit. En la diapositiva 29 se busca la dirección 10.', mode: 'w', wB: 2, mp: ['pal', 22], c: ['pal', 12], b: ['pal', 3], addr: 10 },
+  { t: 'Diap. 35, ejercicios 5 y 6 · 64 Kpal, 4 Kpal, bloques de 64', q: 'Un computador tiene una memoria principal de 64 Kpal de 32 bits y una memoria caché de 4 Kpal con 64 palabras por bloque. <b>Es el mismo caso que los ejercicios 5 y 6</b> (diapositivas 53 y 54): solo cambia la organización de la caché, directa en el ejemplo, totalmente asociativa en el 5 y de 2 vías en el 6. En la diapositiva 38 se analiza la dirección 10C0h = 4288.', mode: 'w', wB: 2, mp: ['pal', 16], c: ['pal', 12], b: ['pal', 6], addr: 4288 },
+  { t: 'Ejercicio 3 · diap. 47', q: 'La memoria principal contiene 16 K bloques de 128 palabras y la caché almacena 256 bloques. ¿Cómo se definen las etiquetas y cómo se localiza cada dirección con a) correspondencia directa, b) totalmente asociativa y c) asociativa por conjuntos de 8 bloques?', mode: 'w', wB: 2, mp: ['blq', 14], c: ['blq', 8], b: ['pal', 7], extra: 3, addr: 9000 },
+  { t: 'Ejemplo II · diap. 83', q: 'Memoria principal de 16 Kpal de 32 bits y caché de 2 Kpal con 32 palabras por bloque. La última dirección del bucle es la 2175.', mode: 'w', wB: 2, mp: ['pal', 14], c: ['pal', 11], b: ['pal', 5], addr: 2175 },
+  { t: 'Libro · figuras 8.5–8.8', q: 'Memoria ARM con direcciones de byte de 32 bits y palabras de 32 bits; caché de 8 palabras con bloques de 1 palabra. Ejemplo 8.4: ¿a qué conjunto va la dirección 0x14 = 20?', mode: 'b', wB: 2, mp: ['byte', 32], c: ['pal', 3], b: ['pal', 0], addr: 20 },
+  { t: 'Libro · figuras 8.12–8.13', q: 'La misma caché de 8 palabras, ahora con bloques de 4 palabras. Figura 8.13: campos de la dirección 0x8000009C = 2 147 483 804.', mode: 'b', wB: 2, mp: ['byte', 32], c: ['pal', 3], b: ['pal', 2], addr: 2147483804 },
+  { t: 'Libro · ejercicio 8.11', q: 'Caché de correspondencia directa de 1 KB con bloques de 8 bytes (2 palabras), direcciones de byte de 32 bits. a) ¿Cuántos conjuntos tiene?', mode: 'b', wB: 2, mp: ['byte', 32], c: ['byte', 10], b: ['byte', 3], addr: 16 },
+  { t: 'Libro · ejercicio 8.13', q: 'N = 2 vías, b = 2 palabras de 32 bits, C = 32 K palabras y direcciones de 32 bits. a) Bits de etiqueta, de conjunto, de desplazamiento de bloque y de byte. b) Bits de etiqueta de toda la caché (paso 4).', mode: 'b', wB: 2, mp: ['byte', 32], c: ['pal', 15], b: ['pal', 1], addr: 4096 },
+];
+
+/* ===== Estado ===== */
+const ST = { mode: 'w', wB: 2, mp: { a: 'pal', v: 22 }, c: { a: 'pal', v: 12 }, b: { a: 'pal', v: 3 }, extra: 0, addr: '42', pre: 1, step: 0, typing: null, bad: {} };
+function loadPre(i) {
+  const P = PRE[i]; ST.pre = i; ST.mode = P.mode; ST.wB = P.wB;
+  ST.mp = { a: P.mp[0], v: P.mp[1] }; ST.c = { a: P.c[0], v: P.c[1] }; ST.b = { a: P.b[0], v: P.b[1] };
+  ST.extra = P.extra || 0; ST.addr = String(P.addr); ST.bad = {};
+  $('pre').value = String(i); renderAll();
+}
+$('pre').innerHTML = PRE.map((p, i) => `<option value="${i}">${p.t}</option>`).join('') + '<option value="-1" disabled>Cambiado a mano</option>';
+
+/* ===== 1 · Campos enlazados ===== */
+const FIELDS = {
+  mp: [['pal', 'Palabras', 'pal'], ['byte', 'Bytes', 'byte'], ['blq', 'Bloques', 'blq'], ['bits', 'Bits de dirección', 'bits']],
+  c: [['pal', 'Palabras', 'pal'], ['byte', 'Bytes', 'byte'], ['blq', 'Bloques', 'blq']],
+  b: [['pal', 'Palabras por bloque', 'n'], ['byte', 'Bytes por bloque', 'nB']],
+};
+function fieldL(G, o, a) {
+  if (o === 'b') return a === 'pal' ? G.bw : G.bw + G.wB;
+  const w = o === 'mp' ? G.mw : G.cw;
+  return a === 'pal' ? w : a === 'byte' ? w + G.wB : a === 'blq' ? w - G.bw : G.ab;
+}
+function buildFields() {
+  for (const o of ['mp', 'c', 'b']) {
+    $('f-' + o).innerHTML = FIELDS[o].map(([a, lab, kind]) => {
+      const sel = UN[kind] ? `<select data-o="${o}" data-a="${a}" aria-label="Unidad">${UN[kind].slice(0, 4).map((u, i) => `<option value="${i}">${u || (kind === 'blq' ? 'bloques' : u)}</option>`).join('')}</select>` : `<span class="u">${kind === 'bits' ? 'bits' : kind === 'n' ? 'palabras' : 'bytes'}</span>`;
+      return `<label class="lf" id="lf-${o}-${a}"><span>${lab}<em></em></span><span class="lfi"><input data-o="${o}" data-a="${a}" inputmode="numeric" spellcheck="false" autocomplete="off" aria-label="${lab}">${sel}<span class="p2"></span></span><small></small></label>`;
+    }).join('');
+  }
+}
+function renderFields(G) {
+  for (const o of ['mp', 'c', 'b']) for (const [a, , kind] of FIELDS[o]) {
+    const el = $(`lf-${o}-${a}`), inp = el.querySelector('input'), sel = el.querySelector('select'), small = el.querySelector('small'), p2 = el.querySelector('.p2');
+    const anc = ST[o].a === a, bad = ST.bad[o + a];
+    el.classList.toggle('anc', anc); el.classList.toggle('bad', !!bad);
+    el.querySelector('em').textContent = anc ? 'dato' : 'calculado';
+    if (bad) { small.textContent = bad; continue; }
+    const L = fieldL(G, o, a), typing = ST.typing === `${o}-${a}`;
+    if (L < 0 || (o === 'mp' && a === 'blq' && G.bw < 0)) { if (!typing) inp.value = '—'; small.textContent = ''; p2.innerHTML = ''; continue; }
+    if (UN[kind]) { const s = split(L, kind); if (!typing) { inp.value = s.n; sel.value = String(Math.min(s.i, 3)); if (s.i > 3) inp.value = 2 ** (L - 30); } }
+    else if (!typing) inp.value = kind === 'bits' ? L : 2 ** L;
+    p2.innerHTML = kind === 'bits' ? `<span class="eq">→</span>${pw(L)}` : `<span class="eq">=</span>${pw(L)}`;
+    small.textContent = kind === 'bits' ? `${fi(2 ** L)} direcciones de ${G.mode === 'w' ? 'palabra' : 'byte'}` : kind === 'n' ? `el campo de palabra tiene ${L} ${plural(L, 'bit', 'bits')}` : '';
+  }
+}
+function onField(e) {
+  const t = e.target, o = t.dataset.o, a = t.dataset.a; if (!o) return;
+  const el = $(`lf-${o}-${a}`), inp = el.querySelector('input'), sel = el.querySelector('select');
+  const n = parseNum(inp.value), l = a === 'bits' ? (Number.isInteger(n) && n >= 1 && n <= 48 ? n : null) : lgInt(n);
+  ST.typing = `${o}-${a}`;
+  if (l === null) { ST.bad[o + a] = inp.value.trim() === '' ? 'Escribe un número' : a === 'bits' ? 'Tiene que ser un número entero de bits (1 a 48)' : 'Tiene que ser una potencia de 2 (1, 2, 4, 8, 16…)'; renderAll(); return; }
+  delete ST.bad[o + a];
+  for (const k of Object.keys(ST.bad)) if (k.startsWith(o)) delete ST.bad[k];
+  ST[o] = { a, v: l + (sel ? 10 * +sel.value : 0) };
+  manual(); renderAll();
+}
+const manual = () => { ST.pre = -1; $('pre').value = '-1'; };
+$('calc').addEventListener('input', e => { if (e.target.tagName === 'INPUT') onField(e); });
+$('calc').addEventListener('change', e => { if (e.target.tagName === 'SELECT') { onField(e); ST.typing = null; renderAll(); } });
+$('calc').addEventListener('focusout', e => { if (e.target.tagName === 'INPUT') { ST.typing = null; const k = e.target.dataset.o + e.target.dataset.a; if (ST.bad[k]) { delete ST.bad[k]; } renderAll(); } });
+$('wsz').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { ST.wB = +b.dataset.v; manual(); renderAll(); } });
+$('amode').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { ST.mode = b.dataset.v; manual(); renderAll(); } });
+function renderCalc(G) {
+  $('wsz').innerHTML = WN.map((w, i) => `<button type="button" data-v="${i}" aria-pressed="${i === ST.wB}">${w}</button>`).join('');
+  $('amode').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === ST.mode)));
+  $('wnote').innerHTML = ST.mode === 'w' ? `Hay una dirección por palabra. El tamaño de palabra solo sirve para pasar de palabras a bytes${ST.wB ? '' : ' (aquí son lo mismo)'}.` : `Hay una dirección por byte: los ${G.bo || 0} bits de la derecha dicen el byte dentro de la palabra${G.bo ? '' : ' (con palabras de 1 byte no hay)'}.`;
+  renderFields(G);
+  $('board').innerHTML = G.ok ? boardLines(G, null) : `<div class="err" style="white-space:normal">${G.err.join(' ')}</div>`;
+}
+
+/* ===== 2 y 3 · Formatos y una dirección ===== */
+function parseAddr(s) { s = String(s).trim(); if (/^0x[0-9a-f]+$/i.test(s)) return parseInt(s, 16); if (/^\d+$/.test(s.replace(/[\s.]/g, ''))) return +s.replace(/[\s.]/g, ''); return NaN; }
+function renderFmt(G) {
+  const ex = []; for (let n = 3; n < G.Bl; n++) ex.push(n);
+  $('extra').innerHTML = `<option value="0">— (solo 1, 2 y 4)</option>` + ex.map(n => `<option value="${n}">${2 ** n} vías</option>`).join('');
+  $('extra').value = String(ex.includes(ST.extra) ? ST.extra : 0);
+  if (!G.ok) { $('bits').innerHTML = `<div class="err">${G.err.join(' ')}</div>`; $('ops').innerHTML = ''; $('addrInfo').innerHTML = ''; return; }
+  const rows = rowsOf(G, ex.includes(ST.extra) ? ST.extra : 0), ruler = $('ruler').checked;
+  const a0 = parseAddr(ST.addr), lim = 2 ** G.ab, ok = a0 >= 0 && a0 < lim, a = ok ? a0 : null, d = ok ? decode(G, a) : null;
+  $('addrInfo').innerHTML = ok ? `Dirección <b>${fi(a)}</b>${G.mode === 'b' ? ` = 0x${a.toString(16).toUpperCase()}` : ''} = <span class="mono">${bin(a, G.ab)}</span> · ${G.ab} bits ${G.mode === 'w' ? 'de palabra' : 'de byte'}`
+    : `<span style="color:var(--bad);font-weight:600">Escribe una dirección entre 0 y ${fi(lim - 1)}: con ${G.ab} bits no hay más.</span>`;
+  $('bits').innerHTML = bitsHTML(G, rows, a, { ruler });
+  const res = L => `<span class="r">→ ${L === 0 ? 'siempre 0' : `0 … ${fi(2 ** L - 1)}`} → <b>${L ? L + ' ' + plural(L, 'bit', 'bits') : 'sin campo'}</b></span>`;
+  const val = (x, op, y, r) => d ? `<span class="r v">→ ${fi(x)} ${op} ${fi(y)} = <b>${fi(r)}</b></span>` : '';
+  const dir = G.bo ? 'dir. de palabra' : 'dirección', wb = 2 ** G.wb;
+  let mp = `<div class="op" style="--cc:${COL.blk}"><div class="h">Memoria principal</div>`;
+  if (G.bo) mp += `byte = dirección mod ${2 ** G.bo}${res(G.bo)}${val(a, 'mod', 2 ** G.bo, d && d.byte)}dir. de palabra = dirección div ${2 ** G.bo}${val(a, 'div', 2 ** G.bo, d && d.w)}`;
+  mp += `palabra = ${dir} mod ${fi(wb)}${res(G.wb)}${val(d && d.w, 'mod', wb, d && d.word)}bloque = ${dir} div ${fi(wb)}${res(G.blk)}${val(d && d.w, 'div', wb, d && d.blk)}</div>`;
+  const tbl = rows.filter(r => r.k !== 'MP').map(r => {
+    const g = geomN(G, r.n); if (!g) return ''; const nm = r.k === 'D' ? 'línea' : 'conjunto';
+    return `<div class="op" style="--cc:${r.cc}"><div class="h">${r.nm}</div>S = ${fmtC(G.Bl)} / ${fmtC(g.n)} = ${fmtC(g.sl)}<br>${nm} = bloque mod ${fmtC(g.sl)}${res(g.sl)}${g.sl ? val(d && d.blk, 'mod', g.S, d && d.blk % g.S) : ''}etiqueta = bloque div ${fmtC(g.sl)}${res(g.tb)}${val(d && d.blk, 'div', g.S, d && Math.floor(d.blk / g.S))}</div>`;
+  }).join('');
+  $('ops').innerHTML = `<div class="ops">${mp}${tbl}</div><p class="sumline">El resto de dividir entre 2<sup>k</sup> cabe justo en k bits: <b>mod</b> se queda con los bits de la derecha y <b>div</b>, con los de la izquierda.</p>`;
+}
+$('addr').addEventListener('input', e => { ST.addr = e.target.value; renderFmt(derive(ST)); });
+$('aRnd').addEventListener('click', () => { const G = derive(ST); if (!G.ok) return; ST.addr = String(Math.floor(Math.random() * 2 ** G.ab)); $('addr').value = ST.addr; renderFmt(G); });
+$('aCase').addEventListener('click', () => { const P = PRE[ST.pre >= 0 ? ST.pre : 1]; ST.addr = String(P.addr); $('addr').value = ST.addr; renderFmt(derive(ST)); });
+$('extra').addEventListener('change', e => { ST.extra = +e.target.value; renderFmt(derive(ST)); });
+$('ruler').addEventListener('change', () => renderFmt(derive(ST)));
+
+/* ===== Página ===== */
+function renderHead(G) {
+  $('hstat').innerHTML = G.ok ? [[G.ab, 'bits de dirección', 'var(--accent)'], [fmtC(G.blk), 'bloques MP', COL.blk], [fmtC(G.Bl), 'bloques caché', 'var(--cC)']].map(([v, l, c]) => `<span class="big" style="--c:${c}">${v}<small>${l}</small></span>`).join('') : '';
+}
+function renderAll() {
+  const G = derive(ST);
+  $('enun').innerHTML = ST.pre >= 0 ? `<span class="src">${PRE[ST.pre].t}</span>${PRE[ST.pre].q}` : `<span class="src">Caso propio</span>Datos cambiados a mano.`;
+  renderHead(G); renderCalc(G);
+  if (document.activeElement !== $('addr')) $('addr').value = ST.addr;
+  renderFmt(G);
+}
+$('pre').addEventListener('change', e => { const i = +e.target.value; if (i >= 0) loadPre(i); });
+buildFields();
+loadPre(1);
+}
+</script>
+<script data-goatcounter="https://juanjoual.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
