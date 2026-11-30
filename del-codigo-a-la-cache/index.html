@@ -659,11 +659,18 @@ function play() {
   const N = st.P.N;
   if (st.d >= N) setD(0);
   st.playing = true;
-  const fastStep = Math.max(1, Math.round(N / 400));
+  const fastStep = Math.max(1, Math.round(N / 800));
   const tick = () => {
     if (!st.playing) return;
     if (st.d >= N) { stop(); render(false); return; }
-    if (st.spd === 'fast') { setD(Math.min(N, st.d + fastStep)); render(false); timer = setTimeout(tick, 16); return; }
+    if (st.spd === 'fast') {
+      // avanza de golpe hasta el próximo fallo; en cada fallo se para un momento para que se vea
+      const MISS = R().MISS, to = Math.min(N, st.d + fastStep);
+      let k = st.d; while (k < to && !MISS[k]) k++;
+      if (k < to) { setD(k + 1); render(true); timer = setTimeout(tick, 300); }
+      else { setD(to); render(false); timer = setTimeout(tick, 16); }
+      return;
+    }
     setD(st.d + 1);
     const m = !st.ev.hit, MISS = R().MISS;
     if (st.spd === 'slow') { render(true); timer = setTimeout(tick, m ? 1500 : 120); }
@@ -708,7 +715,5 @@ window.addEventListener('hashchange', () => { const i = fromH(); if (i >= 0 && i
 const h0 = fromH(); loadEx(h0 >= 0 ? h0 : 0, true);
 }
 </script>
-<script data-goatcounter="https://juanjoual.goatcounter.com/count"
-        async src="//gc.zgo.at/count.js"></script>
 </body>
 </html>
