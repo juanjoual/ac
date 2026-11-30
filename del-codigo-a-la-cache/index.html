@@ -29,6 +29,7 @@
   --tag:#ea72b8; --lin:#6aa2ec; --wrd:#5fc187; --b0:#6aa2ec; --b1:#f2935c; color-scheme:dark;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 var(--f-body);-webkit-font-smoothing:antialiased;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);overflow-x:clip}
 .wrap{max-width:1380px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .top{border-bottom:1px solid var(--line);background:var(--panel)}
@@ -200,6 +201,7 @@ details.box2>div p{margin:0 0 8px}
       <div class="cfg">
         <div class="fld"><span>Caché</span><div class="seg" id="ways" role="group" aria-label="Tipo de caché"></div></div>
         <div class="fld"><span>Reemplazo</span><div class="seg" id="repl" role="group" aria-label="Política de reemplazo"><button type="button" data-v="lru">LRU</button><button type="button" data-v="fifo">FIFO</button><button type="button" data-v="rand">Aleatorio</button></div></div>
+        <div class="fld" id="dieF"><span id="dieL">Tirada 1</span><button class="btn" id="die" type="button" title="Repetir el aleatorio con otra secuencia"><svg viewBox="0 0 16 16"><path d="M3 1h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2zm1.5 2a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM8 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm-3.5 3.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>Otra tirada</button></div>
       </div>
       <div class="lab2">Controles de la simulación</div>
       <div class="ctl">
@@ -376,7 +378,7 @@ function varsAt(P, k) {
 /* ===== Caché de nB bloques con N vías ===== */
 function mkSim(P, Nw, repl) {
   const nB = P.nB, S = nB / Nw, bw = P.mem.bloque, s = { Nw, S, repl };
-  s.reset = () => { s.slot = new Int32Array(nB).fill(-1); s.last = new Int32Array(nB).fill(-1); s.ins = new Int32Array(nB).fill(-1); s.where = new Map(); s.seen = new Set(); s.t = 0; s.rng = mkRng(20261130); };
+  s.reset = () => { s.slot = new Int32Array(nB).fill(-1); s.last = new Int32Array(nB).fill(-1); s.ins = new Int32Array(nB).fill(-1); s.where = new Map(); s.seen = new Set(); s.t = 0; s.rng = mkRng(st.seed); };
   s.step = () => {
     const k = s.t++, a = P.addr[k], blk = Math.floor(a / bw), set = blk % S, base = set * Nw;
     let w = s.where.has(blk) ? s.where.get(blk) : -1, hit = w >= 0, vic = -1, comp = !s.seen.has(blk);
@@ -396,7 +398,7 @@ function mkSim(P, Nw, repl) {
   s.reset(); return s;
 }
 function runFull(P, Nw, repl) {
-  const key = Nw + repl; P.runs = P.runs || {};
+  const key = Nw + repl + (repl === 'rand' ? '#' + st.seed : ''); P.runs = P.runs || {};
   if (P.runs[key]) return P.runs[key];
   const s = mkSim(P, Nw, repl), MISS = new Uint8Array(P.N), PREF = new Int32Array(P.N + 1), used = new Set();
   let comp = 0;
@@ -407,7 +409,7 @@ const wayOpts = nB => [1, 2, 4, 8].filter(w => w < nB).concat([nB]);
 const wName = (w, nB) => w === 1 ? 'Directa' : w >= nB ? 'Totalmente asociativa' : `${w} vías`;
 
 /* ===== Estado ===== */
-const st = { P: null, Nw: 1, repl: 'lru', d: 0, sim: null, ev: null, spd: 'slow', playing: false, ex: 0 };
+const st = { P: null, Nw: 1, repl: 'lru', d: 0, sim: null, ev: null, spd: 'slow', playing: false, ex: 0, seed: 20261130, roll: 1 };
 const ALL = () => EJERCICIOS.map(E => ({ E, mine: false }));
 const R = () => runFull(st.P, st.Nw, st.repl);
 const DIR = () => st.Nw === 1, TOT = () => st.Nw >= st.P.nB;
@@ -648,6 +650,7 @@ function render(anim) {
   $('play').innerHTML = st.playing ? '<svg viewBox="0 0 16 16"><path d="M3 2h4v12H3zM9 2h4v12H9z"/></svg>Pausa' : '<svg viewBox="0 0 16 16"><path d="M4 2v12l10-6z"/></svg>Reproducir';
   $('spd').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === st.spd)));
   $('repl').querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.v === st.repl)); b.disabled = DIR(); });
+  $('dieF').hidden = DIR() || st.repl !== 'rand'; $('dieL').textContent = `Tirada ${st.roll}`;
   $('ways').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === st.Nw)));
 }
 function reconfig(keepD) {
@@ -695,6 +698,7 @@ $('exbar').addEventListener('click', e => {
   const b = e.target.closest('.stp'); if (b) loadEx(+b.dataset.i);
 });
 $('ways').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; stop(); st.Nw = +b.dataset.v; reconfig(true); });
+$('die').addEventListener('click', () => { const was = st.playing; stop(); st.seed = (Math.random() * 2 ** 31) | 0; st.roll++; reconfig(true); if (was) play(); });
 $('repl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; stop(); st.repl = b.dataset.v; reconfig(true); });
 $('cmp').addEventListener('click', e => { const tr = e.target.closest('tr[data-w]'); if (!tr) return; stop(); st.Nw = +tr.dataset.w; reconfig(true); });
 $('step').addEventListener('click', () => { stop(); if (st.d < st.P.N) { setD(st.d + 1); render(true); } });
@@ -715,5 +719,7 @@ window.addEventListener('hashchange', () => { const i = fromH(); if (i >= 0 && i
 const h0 = fromH(); loadEx(h0 >= 0 ? h0 : 0, true);
 }
 </script>
+<script data-goatcounter="https://juanjoual.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
 </body>
 </html>
